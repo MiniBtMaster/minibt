@@ -1,61 +1,67 @@
 # ============================================================================
-# pylightcharts —— GitHub 仓库属性（.gitattributes）
+# minibt —— GitHub 仓库属性（.gitattributes）
 #
-# 目标：**同一个文件在任何机器上 checkout 出来字节都一样**，否则 CI 的两个
-# 「一致性」任务会永远红：
-#   * `js`   任务：`npm run build` 后 `git diff --exit-code -- pylightcharts/js`
-#   * `docs` 任务：`python scripts/gen_api_docs.py` 后比对 `docs/api.md`
+# 结构：仓库根 = 本目录（README / pyproject / setup.py / MANIFEST.in / …）
+#       Python 包 = minibt/（__init__.py / desk / strategy / data / …）
+#       教程 = tutorials/
 #
-# 规则顺序有意义：**后面的覆盖前面的**（git 取最后一条匹配）。
+# 目标：**checkout 出来的字节在任何系统上都一样**，避免「同一份代码在 Windows
+# 与 Linux 上 diff / 校验结果不同」这类假问题；同时保护数据文件不被改坏。
+#
+# 规则顺序有意义：**后面的覆盖前面的**。
 # ============================================================================
 
-# 默认：按文本处理，仓库里统一 LF（Windows 工作区 checkout 也是 LF ✓）
+# 默认：按文本处理，仓库里统一 LF（Windows 工作区也是 LF ✓）
 * text=auto eol=lf
 
-# ------------------------------------------------------ 源码 / 文档：统一 LF
-# `* text=auto` 在部分编辑器 / Windows 检出时会保留 CRLF；这里显式钉死，
-# 保证 GitHub 上看到的 diff 与 CI 的字节级比对一致 ✓
-*.py     text eol=lf
-*.pyx    text eol=lf
-*.ts     text eol=lf
-*.mjs    text eol=lf
-*.js     text eol=lf
-*.css    text eol=lf
-*.html   text eol=lf
-*.md     text eol=lf
-*.json   text eol=lf
-*.yml    text eol=lf
-*.yaml   text eol=lf
-*.toml   text eol=lf
-*.sh     text eol=lf
-*.csv    text eol=lf
+# ---------------------------------------------------------------- 源码（文本）
+*.py text eol=lf
+*.pyx text eol=lf
+*.pxd text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.in text eol=lf
+*.txt text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.ts text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.sh text eol=lf
+*.csv text eol=lf
 
-# ---------------------------------------------------------------- 前端产物
-# ★ 必须逐字节（`-text` = 不做任何行尾规范化）：
-#   CI 里 Linux 构建出来的 `desk.css` / `desk.html` 要和仓库里的完全一致。
-#   `desk.css` 是直接 copy 的源码，Windows 工作区若不固定成 LF 就会漂 ✗
-#   （v1.3.7-109 修的就是这个：postbuild 现在强制 LF + 内容哈希令牌）
-pylightcharts/js/* -text
+# ------------------------------------------- 数据快照：逐字节，禁止行尾转换
+# `minibt/data/**` 里的 CSV / INI 是**测试与示例直接读的数据**（LocalDatas.test /
+# l2609_60 / pp2609_60 等）。任何 CRLF↔LF 转换都会让"同一份数据"在不同机器上
+# 变得不等，甚至让数值解析出错 ✗ → 这些文件一律 `-text`（原样保存）
+minibt/data/*.csv -text
+minibt/data/*.ini -text
+minibt/data/test/*.csv -text
 
-# ------------------------------------------------ Windows 脚本：保持 CRLF
-# cmd.exe / PowerShell 对 LF 的 .cmd 兼容性差（尤其 `goto` / 多行块），
-# 这几个文件统一 CRLF；它们不参与任何字节级比对 ✓
+# -------------------------------------------------- 前端模板（生成物）：逐字节
+# `minibt/strategy/*.js` 由 btplot 生成并被图表直接加载 → 不要做行尾转换
+minibt/strategy/*.js -text
+
+# -------------------------------------------------------------- Windows 脚本
 *.cmd text eol=crlf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
 
-# -------------------------------------------------------------- 笔记本
-# .ipynb 是 JSON 大文件：不做行尾规范化、也不生成 diff（避免无意义变更 ✗）
+# ------------------------------------------------------------------ 笔记本
+# .ipynb 是 JSON 大文件：不做行尾规范化、也不生成 diff（避免无意义变更）
 *.ipynb -text -diff
 
-# -------------------------------------------------------------- 二进制
+# -------------------------------------------------------------------- 二进制
 *.png binary
 *.jpg binary
 *.jpeg binary
 *.gif binary
 *.ico binary
-*.webp binary
 *.bmp binary
+*.webp binary
 *.woff binary
 *.woff2 binary
 *.ttf binary
@@ -65,30 +71,18 @@ pylightcharts/js/* -text
 *.gz binary
 *.tgz binary
 *.whl binary
+*.tar.gz binary
 *.pyd binary
 *.so binary
 *.dll binary
 *.exe binary
-
-# 补充常见二进制 / 资源扩展名（避免被 Git 当文本做行尾转换）
-*.tar.gz binary
-*.xlsx    binary
-*.xls     binary
+*.xlsx binary
+*.xls binary
 *.parquet binary
 *.feather binary
-*.npy     binary
-*.npz     binary
-*.h5      binary
-*.onnx    binary
-*.sqlite  binary
-*.db      binary
-
-# -------------------------------------------------------------- 数据文件
-# CSV **按文本**存（能 diff、能 review）。不要写 `*.csv binary`：
-# `examples/**/*.csv` 是示例数据，binary 之后 GitHub 上看不到改动 ✗
-
-# ---------------------------------------------------- 生成文档 / 锁文件
-# docs/api.md 由 `scripts/gen_api_docs.py` 生成（LF），CI 会重跑比对 ✓
-docs/api.md text eol=lf
-# package-lock.json 必须与 `npm ci` 的环境匹配，保持 LF + 可读 diff ✓
-jslib/package-lock.json text eol=lf
+*.npy binary
+*.npz binary
+*.h5 binary
+*.onnx binary
+*.sqlite binary
+*.db binary

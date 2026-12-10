@@ -15,8 +15,8 @@
 # pylightcharts（仓库根就是项目根）
 python scripts/check_dist_fresh.py dist/pylightcharts-0.2.0.tar.gz
 
-# minibt（项目根是 minibt/ 子目录）
-python scripts/check_dist_fresh.py minibt/dist/minibt-1.3.7.tar.gz --root minibt
+# minibt（仓库根是项目根，包在 minibt/ 子目录）
+python scripts/check_dist_fresh.py dist/minibt-1.4.0.tar.gz
 
 # 只想看有没有过期（CI 用）：过期返回 1
 ```

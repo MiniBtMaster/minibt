@@ -1,71 +1,231 @@
+# ===========================================================================
+# 打包步骤
+#   1) 复位 LocalDatas 索引：只列包内基础数据（minibt/data/test/*.csv），
+#      免得把本机 ~/.minibt/datas 里的私人数据名写进 wheel。
+#      **已自动化**：`python -m build` 会经过 setup.py 的 build_py / sdist
+#      钩子（`reset_local_datas_index()`），构建前自动复位；并有“import 到的
+#      必须是本目录源码”的守卫，绝不会去改 site-packages 里那份。
+#      手动兜底（在 minibt/ 的上一层目录执行）：
+#          python -c "import minibt.data.tools as t; print(t.__file__); t.reset_index()"
+#      它只重新生成 minibt/data/utils.py，不会删任何 CSV 文件。
+#   2) cd minibt && python -m build --wheel
+#   3) python -m pip install 文件名.whl
+# ===========================================================================
 [build-system]
-requires = ["setuptools>=61", "wheel"]
+# 方案 A：构建时现场编译 Cython 扩展，因此需要 Cython 与 numpy
+# ★ Cython>=3.1.3：Python 3.13 / 3.14 的最低要求（当前只发到 3.13，
+#   统一到 3.1.3 省事）；numpy 跟着解释器版本装对应轮子 ✓
+requires = ["setuptools>=77", "Cython>=3.1.3", "numpy>=2.2.6"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pylightcharts"
-version = "0.2.4"
-description = "TradingView Lightweight Charts for Python (bridged, near-full API coverage)"
+name = "minibt"
+version = "1.4.0"
+description = "一站式量化交易策略开发库，简化从策略搭建到实盘交易的全流程"
 readme = "README.md"
-requires-python = ">=3.10"
+# ★ 2026-11-22：**3.14 暂不发布 wheel**（代码层已适配，但依赖还没就绪）：
+#   1) `pandas-ta` 仍锁 `numba==0.61.2`，该版只有到 cp313 的轮子
+#      （numba 的 cp314 支持从 0.68 才开始）→ `pip install` 解析直接失败 ✗
+#   2) `kand` / `tulip-rs` / `vector-ta` / `tulipy` 同样没有 cp314 轮子
+#   等上游出 cp314 轮子后把这里改回 `>=3.12` 并补发 3.14 wheel ✓
+requires-python = ">=3.12,<3.14"
 license = { text = "MIT" }
-authors = [{ name = "owen", email = "407841129@qq.com" }]
-keywords = ["financial-charting", "charting", "candlestick", "tradingview", "lightweight-charts"]
+keywords = ["quant", "trading", "backtest", "strategy", "indicator", "futures", "tqsdk"]
+authors = [
+    { name = "owen", email = "407841129@qq.com" }
+]
+urls = {Homepage = "https://github.com/MiniBtMaster/minibt", Documentation = "https://www.minibt.cn/", Repository = "https://github.com/MiniBtMaster/minibt", Issues = "https://github.com/MiniBtMaster/minibt/issues", Changelog = "https://github.com/MiniBtMaster/minibt/blob/main/CHANGELOG.md"}
 classifiers = [
-    "Development Status :: 3 - Alpha",
-    "Intended Audience :: Financial and Insurance Industry",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
-    "Topic :: Office/Business :: Financial :: Investment",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Office/Business :: Financial :: Investment"
 ]
+# ===========================================================================
+# 依赖：默认安装即为全功能（策略 / 指标 / 回测 / 看图 / 参数优化 / 统计报告 /
+# 实盘 / 强化学习 / 因子分析）。
+# 注意：所有重依赖都是“按需惰性 import”，因此安装体积虽大，
+# 但 `import minibt` 仍保持 ~1.2s 的快速启动。
+# ===========================================================================
 dependencies = [
-    "pandas>=1.5",
-    "numpy>=1.23",
-    "pywebview>=5.0.5",
+    # 基础数据处理库
+    "numpy>=2.2.6",
+    "pandas>=2.2.0,<=2.3.3",
+    "pandas-ta>=0.3.14b0",
+    "jedi>=0.18",
+    # 不要加 numpy-ext：它的元数据写死 numpy<1.30，与上面的 numpy>=2.2.6
+    # 冲突（新版 pip 解析直接失败）。ta.py 用的是自带的 prepend_na /
+    # _rolling_window_1D，不依赖它。
+    "numba>=0.60",            # pandas_ta 与 @stop_callback 均需要
+    "akshare>=1.20.76",
+    # 量化指标与分析库
+    "TA-Lib>=0.4.24",
+    "finta>=1.3",
+    "scipy>=1.7.0",
+    "tulipy>=0.4.0",
+    "py-alpha-lib>=0.5.0",
+    "kand>=0.2.2",
+    "wickra>=2.1.1",
+    "ferro-ta>=1.6.0",
+    "tulip-rs>=0.2.10",
+    "vector-ta>=0.2.8",
+    # 统计报告与分析
+    "quantstats>=0.0.62",
+    "statsmodels>=0.13.5",
+    "arch>=7.2.0",
+    "pykalman>=0.10.1",
+    "matplotlib>=3.7",
+    # 可视化
+    "bokeh>=3.3.0",
+    "plotly>=6.4.0",
+    "PyQt6>=6.11.0",
+    "PyQt6-WebEngine>=6.11.0",
+    "PyQt6-Fluent-Widgets>=1.11.1",
+    # 1.3.0 的统计表格用到 0.1.3 才有的 create_table(margin_x=/margin_y=)；
+    # 1.3.x 又用到 0.1.4 的 enable_legend_menu / enable_legend_collapse /
+    # OrderTicket / remove_markers / prefer_single_gap / skip_gap_segments /
+    # set_line_style / set_line_width / set_line_color / set_price_visible；
+    # 0.1.5 修了浏览器 / Jupyter 初始图不出指标、reading 'series' 等；
+    # 0.1.7（desk 资源重建）带来多布局格 2..N 的增量指标、右键指标模板、
+    # 首页预览 K 线开关、画线按「合约|周期」持久化等前端修复；
+    # 0.1.8 带来指标和策略页、VP / 指标表格跟随鼠标、十字线按格订阅、
+    # 柱体基线 `base`、截图后端落盘、颜色 alpha 规范化
+    # ★ 0.2.2（与 minibt 1.3.8 同步发布）带来：多布局格 2 的 K 线增量更新（不再
+    #   重复累积）、格 2 挂单/持仓线按 `cell_symbol` 归属、PI 对话页
+    #   「思考 → 工具卡 → 结论」顺序 + 每轮「分支 / 重新生成」按钮
+    #   → 下限必须跟着升，否则装 1.3.8 却拿到 0.2.1 的 desk.js（少这些前端行为 ✗）
+    # ★ 0.2.3（minibt 1.3.9）带来：同合约多页隔离、首页自选分组管理页、
+    #   事件日历改资讯中心数据、「最近打开」按来源分流、编辑器临时文件 + 微信式另存、
+    #   本地账户右键市价平仓、回放退出平仓、参数优化进度、成交量分布价格轴修复…
+    # ★ 0.2.4（minibt 1.4.0，**必须**）带来：下单 / 平仓 / 撤单 / 买卖盘把
+    #   「页 + 格」一起上报 → 同合约多页、多账户（快期模拟 / 富途模拟 / 实盘）
+    #   不再串账户；`close_tab` 支持 `page`（多页关得掉）。
+    #   → 下限必须 ≥0.2.4，否则装 1.4.0 却拿到旧 desk.js，实盘单会落到模拟账户 ✗
+    "pylightcharts>=0.2.4",
+    # 实盘对接（天勤 TQSDK）
+    "tqsdk>=3.4.10",
+    "tqsdk-ctpse>=1.0.2",
+    "tqsdk-sm>=1.0.5",
+    # 实盘对接（富途 OpenAPI）——股票行情/交易（StockApi）；需配合 FutuOpenD 网关
+    "futu-api>=10.0",
+    # 加密行情 WebSocket（币安合并流；没装也能用，自动退回 REST 轮询 ✓）
+    "websocket-client>=1.6",
+    # 因子分析
+    "scikit-learn>=1.3",
+    "holoviews>=1.18",
+    "tqdm>=4.65",
+    # 强化学习
+    "torch>=1.13.1",
+    "torchcontrib>=0.0.2",
+    "gymnasium>=0.29",
+    # 工具与辅助库
+    "rich>=13.0.0",
+    "addict>=2.4.0",
+    "cachetools>=5.3.0",
+    "retrying>=1.3.4",
+    "psutil>=5.9.4",
+    # ★ 3.14 上它的 C 扩展还编不过（源码不兼容）→ 只在不影响安装时装；
+    #   没装也不影响：`utils.flatten` 有纯 Python 兜底 ✓
+    "iteration-utilities>=0.11.0; python_version < '3.14'",
+    "joblib>=1.2.0",
+    "colorlog>=6.7.0",
+    "typing-extensions>=4.12.2",
+    # 参数优化
+    "optuna>=3.4.0",
+    "deap>=1.4.1",
 ]
 
 [project.optional-dependencies]
-qt = ["PySide6"]
-# 资讯 / 财经日历（AkShare 可选：不装也能用 desk，只是没有资讯页数据 ✓）
-news = ["akshare>=1.12"]
-jupyter = ["ipython"]
-test = ["pytest", "pillow"]
-e2e = ["playwright", "pillow"]
-docs = ["mkdocs-material"]
-dev = ["pytest", "build", "twine", "ruff", "pillow", "playwright", "mkdocs-material"]
+# Alpha 指标库（Rust 实现，`alpha_*` 前缀）：不装也能用 minibt ✓
+#   py -3.12 -m pip install "minibt[alpha]"
+alpha = [
+    "py-alpha-lib>=0.5.0",
+]
+# 国内期货柜台（CTP）行情：`pip install "minibt[ctp]"`
+#   不装也能用天勤；装了可以在「期货柜台」里连 SimNow / 期货公司仿真 ✓
+ctp = [
+    # 标准 CTP / SimNow 用最新版即可
+    "openctp-ctp>=6.7.2",
+]
+# XTP 柜台兼容层：必须与 `thosttraderapi_se.dll` / `thostmduserapi_se.dll`
+# 的 6.6.9 版本一致；`pip install "minibt[xtp]"` 后会安装 6.6.9.9，
+# 再把 XTP 压缩包按 `minibt.desk.ctp.xtp install` 安装即可 ✓
+xtp = [
+    "openctp-ctp==6.6.9.9",
+]
+# 凭据安全：密码存系统钥匙串（Windows 凭据管理器 / macOS Keychain）
+#   `pip install "minibt[secure]"`；不装也能用，只是密码仍存本地文件
+secure = [
+    "keyring>=24",
+]
+# 开发/打包工具
+dev = [
+    "build>=1.0",
+    "setuptools>=77",
+    "wheel",
+    "Cython>=3.1.3",
+    "autopep8>=1.6.0",
+    "pylint>=2.17.1",
+    "pipdeptree>=2.28.0",
+]
 
-[project.urls]
-Homepage = "https://github.com/MiniBtMaster/pylightcharts"
-Repository = "https://github.com/MiniBtMaster/pylightcharts"
-Issues = "https://github.com/MiniBtMaster/pylightcharts/issues"
-Documentation = "https://github.com/MiniBtMaster/pylightcharts/tree/main/docs"
-Changelog = "https://github.com/MiniBtMaster/pylightcharts/blob/main/docs/changelog.md"
-PyPI = "https://pypi.org/project/pylightcharts/"
+[project.scripts]
+# 命令行入口：``minibt desk --user 账号 --password 密码``
+minibt = "minibt.cli:main"
 
 [tool.setuptools]
-include-package-data = true
+license-files = ["LICENSE"]
+# ★ GitHub 仓库布局：项目根 = 仓库根；Python 包 = minibt/ 子目录。
+#   因此必须显式把包名映射到 `minibt/`，不能再用 `{ "minibt" = "." }`
+#   （那个是“项目根 == 包目录”的本地打包布局，在这个仓库里会找不到包 ✗）。
+include-package-data = false
+package-dir = { "minibt" = "minibt" }
+packages = [
+    "minibt",
+    "minibt.cython_functions",
+    "minibt.data",
+    "minibt.desk",
+    "minibt.desk.crypto",
+    "minibt.desk.ctp",
+    "minibt.desk.info",
+    "minibt.elegantrl",
+    "minibt.elegantrl.agents",
+    "minibt.elegantrl.envs",
+    "minibt.elegantrl.train",
+    "minibt.indicators",
+    "minibt.indicators._alpha_factors",
+    # 研究端流水线（minibt.lab：因子评估 / walk-forward / 过拟合检验 / 台账 / 门槛）
+    "minibt.lab",
+    # ★ utils 拆分落点（2026-11-24）：**必须显式列出** —— 本项目用白名单
+    #   （不是 packages.find），漏了就会打出一个"import minibt.utils 直接挂"的 wheel ✗
+    "minibt._parts",
+    "minibt.stop",
+    "minibt.strategy",
+    "minibt.tradingsymtem",
+    "minibt.tradingstrategy",
+    "minibt.tradingstrategy.mystrategy",
+    "minibt.tradingstrategy.samples",
+    "minibt.zigzag",
+]
+# （不用 packages.find：它在这个布局下永远找不到东西 ✓）
 
-# Discover `pylightcharts` **and** its subpackages (`pylightcharts.panels`).
-# A bare `packages = ["pylightcharts"]` silently drops the subpackage from
-# both the wheel and the sdist.
-[tool.setuptools.packages.find]
-include = ["pylightcharts*"]
-
+# 精确白名单：只把真正需要随包分发的资源文件打进 wheel/sdist。
+# 不再使用 "**/*"，避免把 __pycache__、logs、build、生成的 html、
+# 实盘运行状态（account_info / trade_datas 等）一并打进发行包。
 [tool.setuptools.package-data]
-pylightcharts = ["js/*"]
+minibt = [
+    "data/*.csv",
+    "data/*.ini",
+    "data/*.png",
+    "data/test/*.csv",
+    "strategy/*.js",
+]
+"minibt.data" = ["*.csv", "*.ini", "*.png", "test/*.csv"]
+"minibt.strategy" = ["*.js"]
 
-# `qwebchannel.js` 是 **运行时** 从 Qt 拷到包目录的（`widgets.py::_qwebchannel_file`）；
-# `desk_boot.html` 也是运行时由 app_window 注入配置后生成的临时页。
-# → 两者都不能打进 wheel / sdist（否则会带着旧 Qt 文件 / 本机配置 ✗）
-[tool.setuptools.exclude-package-data]
-pylightcharts = ["js/qwebchannel.js", "js/desk_boot.html"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests", "desk_installer/tests"]
-norecursedirs = ["tests/legacy", "tests/e2e", "reference", "jslib", "examples", ".*"]
-markers = ["slow: long-running tests (wheel build)"]
+#[tool.setuptools.dynamic]
+#readme = { file = "README.md", content-type = "text/markdown" }

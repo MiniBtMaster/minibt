@@ -1,40 +1,38 @@
-# sdist = 完整源码树（wheel 只带 pylightcharts/ + js 资源）。
-#
-# 目的：`pip download pylightcharts --no-binary :all:` 解出来的 sdist
-# 里，`pytest tests -q` 与 `examples/` 都能直接用（不然 tests/ 里的
-# 示例测试会因为找不到 examples/ 而失败）。
+# sdist 清单：只收录构建/安装真正需要的文件
 include LICENSE
-include NOTICE
 include README.md
-include README.zh-CN.md
-include RELEASING.md
 include pyproject.toml
+include setup.py
 include requirements.txt
-include requirements-dev.txt
-include mkdocs.yml
+include requirements-lock.txt
+include CHANGELOG.md
+include RELEASE_NOTES.md
+include RELEASING.md
 
-recursive-include docs *.md *.yml
-recursive-include examples *.py *.md *.ipynb *.json *.html *.css *.js *.txt
-recursive-include scripts *.py *.json *.md
-recursive-include tests *.py *.json *.md
-recursive-include jslib *.ts *.json *.mjs *.css *.html *.md
+# ---- 随包分发的资源（仓库根 -> minibt/ 子目录）----
+recursive-include minibt/data *.csv *.ini *.png
+# utils 拆分落点（2026-11-24）：显式列一下，sdist 里必须有 ✓
+recursive-include minibt/_parts *.py
+recursive-include minibt/strategy *.js
 
-# JS 构建产物与依赖不进 sdist（bundle 已随 pylightcharts/js 发布）
-prune jslib/node_modules
-prune jslib/dist
-prune jslib/typings
-prune jslib/coverage
-prune jslib/.rollup.cache
+# ---- Cython 源码（从 sdist 安装时需要用它现场编译）----
+recursive-include minibt/cython_functions *.pyx
+recursive-include minibt/zigzag *.pyx
 
-# 运行期 / 示例生成物不进 sdist（仓库里也是 .gitignore 掉的）——
-# 否则 sdist 里带着「干净 clone 上不存在的文件」，`check_dist_fresh` 会说
-# 「工作区缺失：pylightcharts/js/qwebchannel.js」✗
-exclude pylightcharts/js/qwebchannel.js
-exclude pylightcharts/js/desk_boot.html
-exclude examples/8_headless/chart.html
-exclude examples/12_browser/browser_static.html
+# ---- 排除运行时 / 生成 / 中间产物 ----
+prune build
+prune minibt/cython_functions/build
+recursive-exclude minibt/logs *
+recursive-exclude minibt/strategy/plots *
+recursive-exclude minibt/strategy/analysis_reports *
+recursive-exclude minibt/op_params *
+exclude minibt/strategy/setting.json
+exclude minibt/strategy/backtest_result.json
 
-global-exclude __pycache__
+# ---- 全局排除垃圾文件 ----
 global-exclude *.py[cod]
-global-exclude *.so
-global-exclude .DS_Store
+global-exclude *.pyd *.so *.dylib
+global-exclude *.c
+global-exclude *.bak *.old *.orig *.rej
+global-exclude *~
+global-exclude "*.pyx.bak"

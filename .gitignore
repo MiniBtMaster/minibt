@@ -1,45 +1,35 @@
 # ============================================================================
-# pylightcharts —— GitHub 仓库忽略规则（.gitignore）
+# minibt —— GitHub 仓库忽略规则（.gitignore）
 #
-# 仓库根 = 本项目（README / pyproject / jslib / pylightcharts / tests / scripts /
-# .github / docs / examples …）。兄弟工程（minibt / miniqt / tutorials /
-# minibt_docs / futu / qtvscode / …）都是**独立仓库**，不随本仓库上传 ✓
+# 结构：仓库根 = 本目录（README / pyproject / setup.py / MANIFEST.in / …）
+#       Python 包 = minibt/（__init__.py / desk / strategy / data / …）
+#       教程 = tutorials/
 #
-# ⚠ 1. 行尾**不能写注释**：`*.c  # xxx` 会被当成完整通配符 → 永远匹配不上 ✗
-#   2. 只对**未跟踪**文件生效；已提交的路径要先 `git rm -r --cached <路径>`
-#   3. 想让某个文件一定被上传，用 `git check-ignore -v <路径>` 确认没被吃掉
+# ⚠ 1. 行尾**不能写注释**：`*.c  # xxx` 会被当成"带注释的完整通配符"→ 永远
+#      匹配不上（实测踩过 ✗）；注释一律单独占一行。
+#   2. 只对**未跟踪**文件生效；已提交的要 `git rm -r --cached <路径>`。
+#   3. 想让某个文件一定被上传：`git check-ignore -v <路径>` 确认没被吃掉。
+#   4. 行尾 / 二进制规则在 `.gitattributes` 里配，不要混进这个文件。
 # ============================================================================
 
-# ---------------------------------------------------------------- Python
+# ===== Python 字节码 / 缓存 =====
 __pycache__/
 *.py[cod]
-*.pyo
 *$py.class
+*.pyo
+
+# ===== 构建产物（wheel / sdist / egg-info 一律不入库）=====
+build/
+dist/
 *.egg-info/
 *.egg
 .eggs/
-build/
-dist/
 wheelhouse/
 pip-wheel-metadata/
-.venv/
-.venv-*/
-venv/
-env/
-.tox/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.ipynb_checkpoints/
-htmlcov/
-.coverage
-.coverage.*
-coverage.xml
 *.whl
 *.tar.gz
 
-# ------------------------------------------------- 编译产物（Cython / C 扩展）
-*.c
+# ===== Cython 生成 / 编译产物 =====
 *.pyd
 *.so
 *.dylib
@@ -47,135 +37,116 @@ coverage.xml
 *.lib
 *.obj
 *.exp
-*.tsbuildinfo
+# cythonize 从 .pyx 生成，不入库
+*.c
 
-# ------------------------------------------------------ Node / JS 构建产物
-node_modules/
-jslib/dist/
-jslib/typings/
-jslib/coverage/
-jslib/.rollup.cache/
-*.tgz
+# 回测 / 因子报告等运行时生成（tutorials/**/reports/*.html 也靠它）
+*.html
 
-# ⚠ `pylightcharts/js/*` 是**随 wheel 发布**的前端资源，必须提交！
-#   下面两行是"改成发布时才构建"的开关，默认**保持注释**（否则 CI 的 js
-#   一致性任务拿不到产物，`pip install` 也不带前端 ✗）
-# pylightcharts/js/bundle.js
-# pylightcharts/js/lightweight-charts.js
-
-# ★ desk / Qt 窗口打开时会往这个目录**写** qwebchannel.js（`widgets.py` 从 Qt 的
-#   资源里读出来落盘，内容随宿主 Qt 版本变化）→ 运行期生成，不随仓库上传 ✓
-#   同理（下面 8_headless / 12_browser 两条已各自显式忽略）：
-#   `examples/8_headless/chart.html`、`examples/12_browser/browser_static.html`
-#   都是示例跑出来的产物，仓库里不需要
-pylightcharts/js/qwebchannel.js
-pylightcharts/js/desk_boot.html
-
-# ---------------------------------------------------------------- 文档产物
+# ===== 虚拟环境 / 工具缓存 =====
+.venv/
+.venv-*/
+venv/
+env/
+.tox/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+# mkdocs build 输出
 site/
 docs/_build/
-# 文档草稿（下划线开头 = 不发布）
-docs/_*.md
 
-# ------------------------------------------------- 第三方 / 参考源码副本
-reference/
-lightweight-charts/
-lightweight-charts-python/
-lwc-python/
-PyQt-Fluent-Widgets-master/
-
-# ------------------------------------------------- 兄弟工程（独立仓库，不传）
-minibt/
-miniqt/
-minibt_docs/
-tutorials/
-futu/
-qtvscode/
-vscode-minibt/
-/tradingview/
-/design/
-/app/
-
-# ------------------------------------------- 第三方参考副本（不含本仓库代码）
-# `pi-web-main` / `Pi-Agent-Web-main` 是 Pi Agent Web 的上游源码副本（各有自己的
-# LICENSE），只在本地对读，**不随本仓库上传**；`minibt-strategy` 是兄弟仓库 ✓
-pi-web-main/
-Pi-Agent-Web-main/
-minibt-strategy/
-
-# ------------------------------------------------------------ 运行时产物
+# ===== minibt 运行时数据（不随仓库分发）=====
+minibt/logs/
+minibt/strategy/plots/
+minibt/strategy/analysis_reports/
+minibt/op_params/*.csv
+# 运行时生成的实例 id（minibt/liveplot/ 已于 1.2.9 删除）
+minibt/id
+minibt/strategy/backtest_result.json
+minibt/strategy/setting.json
+# desk 的个人配置 / 状态（正常落在 ~/.minibt，万一被拷进仓库也别传）
+desk_personal.json
+tv_groups.json
+tv_state.json
+# ★ 登录信息（含**明文密码**！只应存在 ~/.minibt，绝不能被拷进仓库上传）
+desk_login.json
+desk_user_prefs.json
+desk_user_prefs*.json
+minibt/desk/*.log
+minibt/desk/*.db
 *.log
 *.pid
 *.stackdump
-/test/
-/results/
-_diag_*.py
-_tmp_*
-_bundle_current/
 
-# ------------------------------------------- 测试产物（跑一次就变，不入库）
-# `tests/e2e/smoke.py` / `miniqt_chart_check.py` / `pylightcharts_page_check.py`
-# 会就地生成截图（手工核对用的），提交上去只会让 PR 里全是二进制噪声 ✗
-# ⚠ `tests/e2e/smoke.html` / `vp_hover.html` 是**输入模板**（脚本要读它们），
-#   千万别一起忽略 —— 所以这里只忽略图片，不忽略 *.html ✓
-tests/e2e/*.png
-
-# ------------------------------------------------------- 示例演示媒体
-# 只保留 examples/13_panels 的截图（它的 README / 脚本引用这些图）；
-# `examples/**/*.csv` 是**示例数据**，必须上传（别忽略）✓
-examples/**/*.gif
-examples/**/*.png
-examples/**/*.jpg
-examples/**/*.html
-!examples/13_panels/*.png
-
-# ------------------------------------------------- 本地策略 / 个人脚本（含真
-# 实天勤账号，绝不能提交）。官方示例在 examples/、测试在 tests/。
-cci.py
-cci.html
-cci.ipynb
-example_realtime.py
-example_tq_live.py
-strategy_replay.py
-probe_chart.py
-bench_minibt.py
-bench_minibt.html
-test.py
-BtPlot.ipynb
-01_backtest_bokeh.ipynb
-examples/8_headless/chart.html
-examples/8_headless/chart.png
-
-# 根目录只放仓库级文件（README / pyproject / requirements / mkdocs.yml /
-# MANIFEST.in / LICENSE / NOTICE / PROGRESS.md …）；其它根目录下的脚本 /
-# 笔记本 / 截图 / 临时文件一律不入库 ✓
-/*.py
-/*.ipynb
-/*.png
-/*.jpg
-/*.html
-/*.txt
-!/requirements*.txt
-/_*.ps1
-/_*.mjs
-/_*.js
-API_*.md
-
-# 敏感：账号 / 密钥 / 权益文件
+# ===== 敏感文件：账号 / 密钥 / 实盘脚本（即使现在没有，也先挡住）=====
 .env
 .env.*
 *.pem
 *.key
 *_secret*
+# 带天勤账号的调试脚本（**只在仓库根**，不要影响 tutorials/ 里的示例）
+/77*.py
+# 带账号的旧示例（同上，只在仓库根）
+/cci*.py
+# 实盘脚本（同上；tutorials/ 里的 *live*.py 账号都是从命令行 / 环境变量取，可上传）
+/*_live_*.py
+# 运行时账户状态（任何位置）
 account_info*
 trade_datas*
+minibt/account_info*
+minibt/trade_datas*
 
-# ------------------------------------------------- 个人配置 / 拖进仓库的状态
-desk_personal.json
-tv_groups.json
-tv_state.json
+# ===== 临时文件 / 备份 / 补丁残留 =====
+_tmp_*
+_diag_*.py
+# 根目录的临时说明文档（API_xxx.md 之类，不是正式文档）
+API_*.md
+*.tmp
+*.bak
+*.orig
+*.rej
+*~
 
-# ------------------------------------------------------ 编辑器 / 系统 / 备份
+# ===== 兄弟仓库（各自独立仓库，绝不能混进本仓库）=====
+# ⚠ `tutorials/` 是**本仓库**的教程，不要加到下面
+/../minibt_docs/
+minibt_docs/
+miniqt/
+pylightcharts/
+vscode-minibt/
+minibt-strategy/
+tradingview/
+design/
+app/
+
+# ===== AI 技能 / Agent 生成的目录（跑 `npx skills add` 会建）=====
+.agents/
+.claude/
+.codex/
+.cursor/
+.aider*/
+.continue/
+
+# ===== 运行库 / 数据库（desk 审计库等，落在 ~/.minibt 才对）=====
+*.sqlite3
+minibt/*.sqlite3
+minibt/desk/*.sqlite3
+
+# ===== 扩展包（vsix 是产物，走 Release 不发仓库）=====
+*.vsix
+
+# ===== 教程里的运行产物（报告 / 图 / 日志）=====
+# `*.html` 已全局忽略（生成的报告）；这里把目录也挡住，
+# 免得以后 reports/ 里多出 csv / png 又被误提交 ✗
+tutorials/**/reports/
+
+# ===== 编辑器 / 系统 =====
 .vscode/
 .idea/
 .DS_Store
@@ -183,8 +154,3 @@ Thumbs.db
 desktop.ini
 *.swp
 *.swo
-*~
-*.bak
-*.orig
-*.rej
-*.tmp

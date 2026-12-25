@@ -1,3 +1,7 @@
+
+
+https://github.com/user-attachments/assets/dfe38346-fe0a-4dd9-ba53-279a28fd6f6b
+
 # MiniBT — 一站式量化交易策略开发库
 
 [![Python Version](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue.svg)](https://www.python.org/)

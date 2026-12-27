@@ -1,0 +1,62 @@
+{
+  "title": "minibt desk — 60-90s offline demo",
+  "duration_sec": 75,
+  "resolution": "1280x720",
+  "notes": "Synthetic samples only; no real broker/market account connected. Voiceover and upload are manual steps.",
+  "shots": [
+    {
+      "id": "01-home",
+      "start": 0,
+      "end": 8,
+      "title": "Offline start & home workspace",
+      "screen": "Home page (offline) + docs quick links",
+      "action": "Start `minibt desk --offline`; hover the home cards and the 3-step quick-start task card.",
+      "caption": "minibt desk: a local-first quant workbench.\nStart offline, with synthetic sample data and no broker account."
+    },
+    {
+      "id": "02-local-chart",
+      "start": 8,
+      "end": 22,
+      "title": "Open bundled sample data",
+      "screen": "Local chart with sample_btc_daily",
+      "action": "Click the onboarding card's 'Open sample data' (or open Local chart → sample_btc_daily); switch to 1D/4h.",
+      "caption": "Open bundled synthetic sample data in one click.\nCharts, layouts and data stay on your machine."
+    },
+    {
+      "id": "03-indicators-drawings",
+      "start": 22,
+      "end": 36,
+      "title": "Indicators & drawings",
+      "screen": "Chart with MA/BOLL/RSI + a trend line and measurement",
+      "action": "Add an indicator from the toolbar, draw a trend line / Fibonacci, adjust chart type.",
+      "caption": "Add indicators and drawings from the built-in toolbox.\nNo scripting needed to inspect a setup."
+    },
+    {
+      "id": "04-backtest",
+      "start": 36,
+      "end": 52,
+      "title": "Strategy Lab backtest",
+      "screen": "Strategy Lab / backtest result + metrics and equity curve",
+      "action": "Run the onboarding sample MA-cross backtest; show metrics, equity/drawdown and trade list.",
+      "caption": "Run a strategy backtest locally.\nReview metrics, equity curve, drawdown and every trade."
+    },
+    {
+      "id": "05-share-report",
+      "start": 52,
+      "end": 64,
+      "title": "Export a shareable HTML report",
+      "screen": "Trend chart / backtest result → Share report HTML",
+      "action": "Open chart right-click → Export data → Share report HTML (or Strategy Lab → Export share report); open the saved HTML.",
+      "caption": "Export a self-contained HTML report.\nShare metrics, charts and context without uploading your data."
+    },
+    {
+      "id": "06-pi-agent",
+      "start": 64,
+      "end": 75,
+      "title": "PI assistant & next steps",
+      "screen": "PI assistant panel with an auditable tool card + end card",
+      "action": "Open PI assistant and ask 'Explain the drawdown in this backtest'; show the tool card and final docs link.",
+      "caption": "Ask the PI assistant to explain your results with auditable tools.\nInstall with pip install minibt — docs and templates are on GitHub."
+    }
+  ]
+}

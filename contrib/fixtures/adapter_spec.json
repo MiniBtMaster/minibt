@@ -1,0 +1,10 @@
+{
+  "id": "fixture_feed",
+  "name": "Fixture Feed",
+  "kind": "feed",
+  "markets": ["cn_futures"],
+  "timezone": "Asia/Shanghai",
+  "currency": "CNY",
+  "capabilities": ["quote", "kline"],
+  "read_only": true
+}

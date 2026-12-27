@@ -1,0 +1,52 @@
+name: Feature request
+description: Suggest an improvement or a new capability
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the user problem and workflow first, then the proposed
+        solution. English or Chinese is welcome.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Who is affected, what workflow, where do you get blocked?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - minibt desk (UI / charts / layout)
+        - Backtest / strategy engine
+        - Indicators
+        - Optimization / strategy lab
+        - AI agent / MCP / CLI
+        - Data source / adapter
+        - Editor / LSP
+        - Docs / install / packaging
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Extra context
+      description: Mockups, examples from other tools, relevant links.
+    validations:
+      required: false

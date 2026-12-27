@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation (Chinese, most complete)
+    url: https://www.minibt.cn
+    about: Tutorials, installation guide, changelog and FAQ.
+  - name: Report a security vulnerability
+    url: https://github.com/MiniBtMaster/minibt/security/advisories/new
+    about: Please report security issues privately, not as public issues.
+  - name: Data source compliance notes
+    url: https://github.com/MiniBtMaster/minibt/blob/main/DATA_SOURCES.md
+    about: Read before requesting a new data adapter.

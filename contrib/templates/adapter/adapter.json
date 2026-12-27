@@ -1,0 +1,13 @@
+{
+  "id": "template_feed",
+  "name": "Template Feed",
+  "kind": "feed",
+  "markets": ["cn_futures"],
+  "timezone": "Asia/Shanghai",
+  "currency": "CNY",
+  "capabilities": ["quote", "kline", "history"],
+  "session_overrides": {},
+  "description": "Minimal read-only feed adapter template. Copy and replace data access logic.",
+  "env": [],
+  "read_only": true
+}

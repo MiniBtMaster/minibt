@@ -1,0 +1,5984 @@
+{
+ "absolute_strength_index_oscillator": {
+  "args": [
+   "close",
+   "ema_length",
+   "signal_length",
+   "kernel"
+  ],
+  "lines": [
+   "absolute_strength_index_oscillator_1",
+   "absolute_strength_index_oscillator_2",
+   "absolute_strength_index_oscillator_3"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "ema_length": null,
+   "signal_length": null,
+   "kernel": null
+  },
+  "kinds": {
+   "ema_length": "int",
+   "signal_length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "accumulation_swing_index": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close",
+   "daily_limit",
+   "kernel"
+  ],
+  "lines": [
+   "accumulation_swing_index"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "daily_limit": 10000.0,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "acosc": {
+  "args": [
+   "high",
+   "low",
+   "kernel"
+  ],
+  "lines": [
+   "acosc_1",
+   "acosc_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ad": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume",
+   "kernel"
+  ],
+  "lines": [
+   "ad"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "adaptive_macd": {
+  "args": [
+   "close",
+   "length",
+   "fast_period",
+   "slow_period",
+   "signal_period",
+   "kernel"
+  ],
+  "lines": [
+   "macd",
+   "signal",
+   "histogram"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "fast_period": 12,
+   "slow_period": 26,
+   "signal_period": 9,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "fast_period": "int",
+   "slow_period": "int",
+   "signal_period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "adaptive_momentum_oscillator": {
+  "args": [
+   "close",
+   "length",
+   "smoothing_length"
+  ],
+  "lines": [
+   "adaptive_momentum_oscillator_1",
+   "adaptive_momentum_oscillator_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "length": null,
+   "smoothing_length": null
+  },
+  "kinds": {
+   "length": "int",
+   "smoothing_length": "int"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "adosc": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume",
+   "short_period",
+   "long_period",
+   "kernel"
+  ],
+  "lines": [
+   "adosc"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "short_period": 12,
+   "long_period": 26,
+   "kernel": null
+  },
+  "kinds": {
+   "short_period": "int",
+   "long_period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "advance_decline_line": {
+  "args": [
+   "close",
+   "kernel"
+  ],
+  "lines": [
+   "advance_decline_line"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "adx": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "adx"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "adx"
+  ],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "adxr": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "adxr"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "adxr"
+  ],
+  "params": {
+   "period": null,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "alphatrend": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close",
+   "volume",
+   "coeff",
+   "period",
+   "no_volume",
+   "kernel"
+  ],
+  "lines": [
+   "alphatrend_1",
+   "alphatrend_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "coeff": 1.0,
+   "period": 14,
+   "no_volume": false,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "no_volume": "bool",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "ao": {
+  "args": [
+   "high",
+   "low",
+   "short_period",
+   "long_period",
+   "kernel"
+  ],
+  "lines": [
+   "ao"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "short_period": 12,
+   "long_period": 26,
+   "kernel": null
+  },
+  "kinds": {
+   "short_period": "int",
+   "long_period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "apo": {
+  "args": [
+   "close",
+   "short_period",
+   "long_period",
+   "kernel"
+  ],
+  "lines": [
+   "apo"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "short_period": 12,
+   "long_period": 26,
+   "kernel": null
+  },
+  "kinds": {
+   "short_period": "int",
+   "long_period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "aroon": {
+  "args": [
+   "high",
+   "low",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "aroon_down",
+   "aroon_up"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [
+   "aroon_down",
+   "aroon_up"
+  ],
+  "params": {
+   "length": 25,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "aroonosc": {
+  "args": [
+   "high",
+   "low",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "aroonosc"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 25,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "aso": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close",
+   "period",
+   "mode",
+   "kernel"
+  ],
+  "lines": [
+   "aso_1",
+   "aso_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [
+   "aso_1",
+   "aso_2"
+  ],
+  "params": {
+   "period": null,
+   "mode": null,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "mode": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "atr": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "atr"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "atr_percentile": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "atr_length",
+   "percentile_length",
+   "kernel"
+  ],
+  "lines": [
+   "atr_percentile"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "atr_percentile"
+  ],
+  "params": {
+   "atr_length": 10,
+   "percentile_length": 50,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "avsl": {
+  "args": [
+   "close",
+   "low",
+   "volume",
+   "fast_period",
+   "slow_period",
+   "multiplier",
+   "kernel"
+  ],
+  "lines": [
+   "avsl"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "fast_period": null,
+   "slow_period": null,
+   "multiplier": null,
+   "kernel": null
+  },
+  "kinds": {
+   "fast_period": "int",
+   "slow_period": "int",
+   "multiplier": "float",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "bollinger_bands": {
+  "args": [
+   "close",
+   "period",
+   "devup",
+   "devdn",
+   "matype",
+   "devtype",
+   "kernel"
+  ],
+  "lines": [
+   "upper",
+   "middle",
+   "lower"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "devup": 2.0,
+   "devdn": 2.0,
+   "matype": "sma",
+   "devtype": 0,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "matype": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "bop": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "bop"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {},
+  "kinds": {},
+  "series": [],
+  "overlap": false
+ },
+ "buff_averages": {
+  "args": [
+   "close",
+   "volume",
+   "fast_period",
+   "slow_period",
+   "kernel"
+  ],
+  "lines": [
+   "buff_averages_1",
+   "buff_averages_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "fast_period": 12,
+   "slow_period": 26,
+   "kernel": null
+  },
+  "kinds": {
+   "fast_period": "int",
+   "slow_period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "bull_power_vs_bear_power": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "bull_power_vs_bear_power"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "cci": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "cci"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 20,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "cci_cycle": {
+  "args": [
+   "close",
+   "length",
+   "factor",
+   "kernel"
+  ],
+  "lines": [
+   "cci_cycle"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "cci_cycle"
+  ],
+  "params": {
+   "length": 14,
+   "factor": 0.5,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "factor": "float",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "cfo": {
+  "args": [
+   "close",
+   "period",
+   "scalar",
+   "kernel"
+  ],
+  "lines": [
+   "cfo"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "scalar": 2.0,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "scalar": "float",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "cg": {
+  "args": [
+   "close",
+   "period"
+  ],
+  "lines": [
+   "cg"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": null
+  },
+  "kinds": {
+   "period": "int"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "chandelier_exit": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "period",
+   "mult",
+   "use_close",
+   "kernel"
+  ],
+  "lines": [
+   "chandelier_exit_1",
+   "chandelier_exit_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "period": null,
+   "mult": null,
+   "use_close": null,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "mult": "str",
+   "use_close": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "cmo": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "cmo"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": null,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "corrected_moving_average": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "corrected_moving_average"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "correl_hl": {
+  "args": [
+   "high",
+   "low",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "correl_hl"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "cvi": {
+  "args": [
+   "high",
+   "low",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "cvi"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "cwma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "cwma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "dec_osc": {
+  "args": [
+   "close",
+   "hp_period",
+   "k",
+   "kernel"
+  ],
+  "lines": [
+   "dec_osc"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "hp_period": 125,
+   "k": 1.0,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "decycler": {
+  "args": [
+   "close",
+   "hp_period",
+   "k",
+   "kernel"
+  ],
+  "lines": [
+   "decycler"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "hp_period": null,
+   "k": null,
+   "kernel": null
+  },
+  "kinds": {
+   "hp_period": "int",
+   "k": "float",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "dema": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "dema"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 20,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "demand_index": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume",
+   "len_bs",
+   "len_bs_ma",
+   "len_di_ma",
+   "ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "demand_index_1",
+   "demand_index_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "len_bs": null,
+   "len_bs_ma": null,
+   "len_di_ma": null,
+   "ma_type": null,
+   "kernel": null
+  },
+  "kinds": {
+   "len_bs": "str",
+   "len_bs_ma": "str",
+   "len_di_ma": "str",
+   "ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "di": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "di_1",
+   "di_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [
+   "di_1",
+   "di_2"
+  ],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "didi_index": {
+  "args": [
+   "close",
+   "short_length",
+   "medium_length",
+   "long_length",
+   "kernel"
+  ],
+  "lines": [
+   "didi_index_1",
+   "didi_index_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "short_length": null,
+   "medium_length": null,
+   "long_length": null,
+   "kernel": null
+  },
+  "kinds": {
+   "short_length": "int",
+   "medium_length": "int",
+   "long_length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "directional_imbalance_index": {
+  "args": [
+   "high",
+   "low",
+   "length",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "directional_imbalance_index_1",
+   "directional_imbalance_index_2",
+   "directional_imbalance_index_3",
+   "directional_imbalance_index_4",
+   "directional_imbalance_index_5",
+   "directional_imbalance_index_6"
+  ],
+  "idx": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "osc": [
+   "directional_imbalance_index_3",
+   "directional_imbalance_index_4"
+  ],
+  "params": {
+   "length": 14,
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": {
+   "directional_imbalance_index_1": false,
+   "directional_imbalance_index_2": false,
+   "directional_imbalance_index_3": false,
+   "directional_imbalance_index_4": false,
+   "directional_imbalance_index_5": true,
+   "directional_imbalance_index_6": true
+  }
+ },
+ "disparity_index": {
+  "args": [
+   "close",
+   "ema_period",
+   "lookback_period",
+   "smoothing_period",
+   "smoothing_type",
+   "kernel"
+  ],
+  "lines": [
+   "disparity_index"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "disparity_index"
+  ],
+  "params": {
+   "ema_period": 14,
+   "lookback_period": 14,
+   "smoothing_period": 9,
+   "smoothing_type": "ema",
+   "kernel": null
+  },
+  "kinds": {
+   "smoothing_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "dm": {
+  "args": [
+   "high",
+   "low",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "dm_1",
+   "dm_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "dma": {
+  "args": [
+   "close",
+   "hull_length",
+   "ema_length",
+   "ema_gain_limit",
+   "hull_ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "dma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "hull_length": 7,
+   "ema_length": 20,
+   "ema_gain_limit": 50,
+   "hull_ma_type": "WMA",
+   "kernel": null
+  },
+  "kinds": {
+   "hull_ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "donchian": {
+  "args": [
+   "high",
+   "low",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "donchian_1",
+   "donchian_2",
+   "donchian_3"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "donchian_channel_width": {
+  "args": [
+   "high",
+   "low",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "donchian_channel_width"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "dpo": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "dpo"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "dual_ulcer_index": {
+  "args": [
+   "close",
+   "period",
+   "auto_threshold",
+   "threshold",
+   "kernel"
+  ],
+  "lines": [
+   "dual_ulcer_index_1",
+   "dual_ulcer_index_2",
+   "dual_ulcer_index_3"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "auto_threshold": true,
+   "threshold": 0.5,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "auto_threshold": "bool",
+   "threshold": "float",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "dvdiqqe": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close",
+   "volume",
+   "period",
+   "smoothing_period",
+   "fast_multiplier",
+   "slow_multiplier",
+   "volume_type",
+   "center_type",
+   "tick_size",
+   "kernel"
+  ],
+  "lines": [
+   "dvdiqqe_1",
+   "dvdiqqe_2",
+   "dvdiqqe_3",
+   "dvdiqqe_4"
+  ],
+  "idx": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "osc": [],
+  "params": {
+   "period": null,
+   "smoothing_period": null,
+   "fast_multiplier": null,
+   "slow_multiplier": null,
+   "volume_type": null,
+   "center_type": null,
+   "tick_size": null,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "smoothing_period": "int",
+   "fast_multiplier": "str",
+   "slow_multiplier": "str",
+   "volume_type": "str",
+   "center_type": "str",
+   "tick_size": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "dx": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "dx"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "dx"
+  ],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "dynamic_momentum_index": {
+  "args": [
+   "close",
+   "rsi_period",
+   "volatility_period",
+   "volatility_sma_period",
+   "upper_limit",
+   "lower_limit",
+   "kernel"
+  ],
+  "lines": [
+   "dynamic_momentum_index"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "dynamic_momentum_index"
+  ],
+  "params": {
+   "rsi_period": 14,
+   "volatility_period": 5,
+   "volatility_sma_period": 10,
+   "upper_limit": 30,
+   "lower_limit": 5,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "edcf": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "edcf"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "efi": {
+  "args": [
+   "close",
+   "volume",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "efi"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ehlers_adaptive_cg": {
+  "args": [
+   "close",
+   "alpha"
+  ],
+  "lines": [
+   "ehlers_adaptive_cg_1",
+   "ehlers_adaptive_cg_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "alpha": null
+  },
+  "kinds": {
+   "alpha": "float"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ehlers_autocorrelation_periodogram": {
+  "args": [
+   "close",
+   "min_period",
+   "max_period",
+   "avg_length",
+   "enhance",
+   "kernel"
+  ],
+  "lines": [
+   "ehlers_autocorrelation_periodogram_1",
+   "ehlers_autocorrelation_periodogram_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "min_period": null,
+   "max_period": null,
+   "avg_length": null,
+   "enhance": null,
+   "kernel": null
+  },
+  "kinds": {
+   "min_period": "int",
+   "max_period": "int",
+   "avg_length": "int",
+   "enhance": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ehlers_detrending_filter": {
+  "args": [
+   "close",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "ehlers_detrending_filter_1",
+   "ehlers_detrending_filter_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ehlers_ecema": {
+  "args": [
+   "close",
+   "length",
+   "gain_limit",
+   "pine_compatible",
+   "confirmed_only",
+   "kernel"
+  ],
+  "lines": [
+   "ehlers_ecema"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "gain_limit": 50,
+   "pine_compatible": false,
+   "confirmed_only": false,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "pine_compatible": "bool",
+   "confirmed_only": "bool",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "ehlers_fm_demodulator": {
+  "args": [
+   "open",
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "ehlers_fm_demodulator"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ehlers_kama": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "ehlers_kama"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "ehlers_linear_extrapolation_predictor": {
+  "args": [
+   "close",
+   "high_pass_length",
+   "low_pass_length",
+   "gain",
+   "bars_forward",
+   "signal_mode",
+   "kernel"
+  ],
+  "lines": [
+   "ehlers_linear_extrapolation_predictor_1",
+   "ehlers_linear_extrapolation_predictor_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "high_pass_length": null,
+   "low_pass_length": null,
+   "gain": null,
+   "bars_forward": null,
+   "signal_mode": null,
+   "kernel": null
+  },
+  "kinds": {
+   "high_pass_length": "int",
+   "low_pass_length": "int",
+   "gain": "str",
+   "bars_forward": "str",
+   "signal_mode": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ehlers_pma": {
+  "args": [
+   "close",
+   "kernel"
+  ],
+  "lines": [
+   "ehlers_pma_1",
+   "ehlers_pma_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "ehlers_smoothed_adaptive_momentum": {
+  "args": [
+   "close",
+   "alpha",
+   "cutoff",
+   "kernel"
+  ],
+  "lines": [
+   "ehlers_smoothed_adaptive_momentum"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "alpha": 0.07,
+   "cutoff": 8.0,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ehlers_undersampled_double_moving_average": {
+  "args": [
+   "close",
+   "fast_length",
+   "slow_length",
+   "sample_length",
+   "kernel"
+  ],
+  "lines": [
+   "ehlers_undersampled_double_moving_average_1",
+   "ehlers_undersampled_double_moving_average_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "fast_length": 6,
+   "slow_length": 12,
+   "sample_length": 5,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ehma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "ehma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "ema": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "ema"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 20,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "emv": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume",
+   "kernel"
+  ],
+  "lines": [
+   "emv"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "epma": {
+  "args": [
+   "close",
+   "period",
+   "offset",
+   "kernel"
+  ],
+  "lines": [
+   "epma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "offset": 0,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "offset": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "er": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "er"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "eri": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "period",
+   "ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "eri_1",
+   "eri_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "ma_type": "ema",
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ewma_volatility": {
+  "args": [
+   "close",
+   "lambda_",
+   "kernel"
+  ],
+  "lines": [
+   "ewma_volatility"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "lambda_": 0.94,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "fisher": {
+  "args": [
+   "high",
+   "low",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "fisher_1",
+   "fisher_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "fosc": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "fosc"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "fractal_dimension_index": {
+  "args": [
+   "close",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "fractal_dimension_index"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "fwma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "fwma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "garman_klass_volatility": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close",
+   "lookback",
+   "kernel"
+  ],
+  "lines": [
+   "garman_klass_volatility"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "lookback": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "gatorosc": {
+  "args": [
+   "close",
+   "jaws_length",
+   "jaws_shift",
+   "teeth_length",
+   "teeth_shift",
+   "lips_length",
+   "lips_shift",
+   "kernel"
+  ],
+  "lines": [
+   "gatorosc_1",
+   "gatorosc_2",
+   "gatorosc_3",
+   "gatorosc_4"
+  ],
+  "idx": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "osc": [
+   "gatorosc_1"
+  ],
+  "params": {
+   "jaws_length": 13,
+   "jaws_shift": 8,
+   "teeth_length": 8,
+   "teeth_shift": 5,
+   "lips_length": 5,
+   "lips_shift": 3,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "gmma_oscillator": {
+  "args": [
+   "close",
+   "gmma_type",
+   "smooth_length",
+   "signal_length",
+   "anchor_minutes",
+   "interval_minutes",
+   "kernel"
+  ],
+  "lines": [
+   "gmma_oscillator_1",
+   "gmma_oscillator_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "gmma_type": "guppy",
+   "smooth_length": 1,
+   "signal_length": 13,
+   "anchor_minutes": 0,
+   "interval_minutes": null,
+   "kernel": null
+  },
+  "kinds": {
+   "gmma_type": "str",
+   "interval_minutes": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "gopalakrishnan_range_index": {
+  "args": [
+   "high",
+   "low",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "gopalakrishnan_range_index"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "highpass": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "highpass"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "historical_volatility": {
+  "args": [
+   "close",
+   "lookback",
+   "annualization_days",
+   "kernel"
+  ],
+  "lines": [
+   "historical_volatility"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "lookback": 20,
+   "annualization_days": 250.0,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "historical_volatility_percentile": {
+  "args": [
+   "close",
+   "length",
+   "annual_length",
+   "kernel"
+  ],
+  "lines": [
+   "historical_volatility_percentile_1",
+   "historical_volatility_percentile_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [
+   "historical_volatility_percentile_1",
+   "historical_volatility_percentile_2"
+  ],
+  "params": {
+   "length": 14,
+   "annual_length": 252,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "hma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "hma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "impulse_macd": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "length_ma",
+   "length_signal",
+   "kernel"
+  ],
+  "lines": [
+   "macd",
+   "signal",
+   "histogram"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "length_ma": 34,
+   "length_signal": 9,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "intraday_momentum_index": {
+  "args": [
+   "open",
+   "close",
+   "length",
+   "length_ma",
+   "mult",
+   "length_bb",
+   "apply_smoothing",
+   "low_band",
+   "kernel"
+  ],
+  "lines": [
+   "intraday_momentum_index_1",
+   "intraday_momentum_index_2",
+   "intraday_momentum_index_3",
+   "intraday_momentum_index_4"
+  ],
+  "idx": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "osc": [
+   "intraday_momentum_index_1",
+   "intraday_momentum_index_2",
+   "intraday_momentum_index_4"
+  ],
+  "params": {
+   "length": null,
+   "length_ma": null,
+   "mult": null,
+   "length_bb": null,
+   "apply_smoothing": null,
+   "low_band": null,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "length_ma": "str",
+   "mult": "str",
+   "length_bb": "str",
+   "apply_smoothing": "str",
+   "low_band": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "jma": {
+  "args": [
+   "close",
+   "period",
+   "phase",
+   "power",
+   "kernel"
+  ],
+  "lines": [
+   "jma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "phase": 50.0,
+   "power": 2,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "jsa": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "jsa"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "kairi_relative_index": {
+  "args": [
+   "close",
+   "volume",
+   "length",
+   "ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "kairi_relative_index"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "ma_type": "SMA",
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "kama": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "kama"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "kase_peak_oscillator_with_divergences": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "deviations",
+   "short_cycle",
+   "long_cycle",
+   "sensitivity",
+   "all_peaks_mode",
+   "lb_r",
+   "lb_l",
+   "range_upper",
+   "range_lower",
+   "plot_bull",
+   "plot_hidden_bull",
+   "plot_bear",
+   "plot_hidden_bear",
+   "kernel"
+  ],
+  "lines": [
+   "kase_peak_oscillator_with_divergences_1",
+   "kase_peak_oscillator_with_divergences_2",
+   "kase_peak_oscillator_with_divergences_3",
+   "kase_peak_oscillator_with_divergences_4",
+   "kase_peak_oscillator_with_divergences_5",
+   "kase_peak_oscillator_with_divergences_6",
+   "kase_peak_oscillator_with_divergences_7",
+   "kase_peak_oscillator_with_divergences_8",
+   "kase_peak_oscillator_with_divergences_9"
+  ],
+  "idx": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "osc": [],
+  "params": {
+   "deviations": null,
+   "short_cycle": null,
+   "long_cycle": null,
+   "sensitivity": null,
+   "all_peaks_mode": null,
+   "lb_r": null,
+   "lb_l": null,
+   "range_upper": null,
+   "range_lower": null,
+   "plot_bull": null,
+   "plot_hidden_bull": null,
+   "plot_bear": null,
+   "plot_hidden_bear": null,
+   "kernel": null
+  },
+  "kinds": {
+   "deviations": "str",
+   "short_cycle": "str",
+   "long_cycle": "str",
+   "sensitivity": "str",
+   "all_peaks_mode": "str",
+   "lb_r": "str",
+   "lb_l": "str",
+   "range_upper": "str",
+   "range_lower": "str",
+   "plot_bull": "str",
+   "plot_hidden_bull": "str",
+   "plot_bear": "str",
+   "plot_hidden_bear": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "kaufmanstop": {
+  "args": [
+   "high",
+   "low",
+   "period",
+   "mult",
+   "direction",
+   "ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "kaufmanstop"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "mult": 2.0,
+   "direction": "long",
+   "ma_type": "sma",
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "direction": "str",
+   "ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "kdj": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "fast_k_period",
+   "slow_k_period",
+   "slow_k_ma_type",
+   "slow_d_period",
+   "slow_d_ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "k",
+   "d",
+   "j"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [
+   "k",
+   "d"
+  ],
+  "params": {
+   "fast_k_period": 9,
+   "slow_k_period": 3,
+   "slow_k_ma_type": "sma",
+   "slow_d_period": 3,
+   "slow_d_ma_type": "sma",
+   "kernel": null
+  },
+  "kinds": {
+   "slow_k_ma_type": "str",
+   "slow_d_ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "keltner": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "close",
+   "period",
+   "multiplier",
+   "ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "keltner_1",
+   "keltner_2",
+   "keltner_3"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "multiplier": 3.0,
+   "ma_type": "ema",
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "multiplier": "float",
+   "ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "keltner_channel_width_oscillator": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "close",
+   "length",
+   "multiplier",
+   "use_exponential",
+   "bands_style",
+   "atr_length",
+   "kernel"
+  ],
+  "lines": [
+   "keltner_channel_width_oscillator_1",
+   "keltner_channel_width_oscillator_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "multiplier": 3.0,
+   "use_exponential": true,
+   "bands_style": "Average True Range",
+   "atr_length": 10,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "multiplier": "float",
+   "use_exponential": "bool",
+   "bands_style": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "kst": {
+  "args": [
+   "close",
+   "sma_period1",
+   "sma_period2",
+   "sma_period3",
+   "sma_period4",
+   "roc_period1",
+   "roc_period2",
+   "roc_period3",
+   "roc_period4",
+   "signal_period",
+   "kernel"
+  ],
+  "lines": [
+   "kst_1",
+   "kst_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "sma_period1": null,
+   "sma_period2": null,
+   "sma_period3": null,
+   "sma_period4": null,
+   "roc_period1": null,
+   "roc_period2": null,
+   "roc_period3": null,
+   "roc_period4": null,
+   "signal_period": null,
+   "kernel": null
+  },
+  "kinds": {
+   "sma_period1": "str",
+   "sma_period2": "str",
+   "sma_period3": "str",
+   "sma_period4": "str",
+   "roc_period1": "str",
+   "roc_period2": "str",
+   "roc_period3": "str",
+   "roc_period4": "str",
+   "signal_period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "kurtosis": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "kurtosis"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "kvo": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume",
+   "short_period",
+   "long_period",
+   "kernel"
+  ],
+  "lines": [
+   "kvo"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "short_period": null,
+   "long_period": null,
+   "kernel": null
+  },
+  "kinds": {
+   "short_period": "int",
+   "long_period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "l1_ehlers_phasor": {
+  "args": [
+   "close",
+   "domestic_cycle_length",
+   "kernel"
+  ],
+  "lines": [
+   "l1_ehlers_phasor"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "domestic_cycle_length": 15,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "l2_ehlers_signal_to_noise": {
+  "args": [
+   "close",
+   "high",
+   "low",
+   "smooth_period",
+   "kernel"
+  ],
+  "lines": [
+   "l2_ehlers_signal_to_noise"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "smooth_period": 10,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "linear_correlation_oscillator": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "linear_correlation_oscillator"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "linear_regression_intensity": {
+  "args": [
+   "close",
+   "lookback_period",
+   "range_tolerance",
+   "linreg_length",
+   "kernel"
+  ],
+  "lines": [
+   "linear_regression_intensity"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "lookback_period": 12,
+   "range_tolerance": 90.0,
+   "linreg_length": 90,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "linearreg_angle": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "linearreg_angle"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "linearreg_intercept": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "linearreg_intercept"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "linearreg_slope": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "linearreg_slope"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "linreg": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "linreg"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "maaq": {
+  "args": [
+   "close",
+   "period",
+   "fast_period",
+   "slow_period",
+   "kernel"
+  ],
+  "lines": [
+   "maaq"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "fast_period": 12,
+   "slow_period": 26,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "fast_period": "int",
+   "slow_period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "mab": {
+  "args": [
+   "close",
+   "fast_period",
+   "slow_period",
+   "devup",
+   "devdn",
+   "fast_ma_type",
+   "slow_ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "mab_1",
+   "mab_2",
+   "mab_3"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "fast_period": 12,
+   "slow_period": 26,
+   "devup": 1.0,
+   "devdn": 1.0,
+   "fast_ma_type": "sma",
+   "slow_ma_type": "sma",
+   "kernel": null
+  },
+  "kinds": {
+   "fast_period": "int",
+   "slow_period": "int",
+   "fast_ma_type": "str",
+   "slow_ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "macd_wave_signal_pro": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close",
+   "kernel"
+  ],
+  "lines": [
+   "macd_wave_signal_pro_1",
+   "macd_wave_signal_pro_2",
+   "macd_wave_signal_pro_3",
+   "macd_wave_signal_pro_4"
+  ],
+  "idx": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "market_meanness_index": {
+  "args": [
+   "open",
+   "close",
+   "length",
+   "source_mode",
+   "kernel"
+  ],
+  "lines": [
+   "market_meanness_index_1",
+   "market_meanness_index_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [
+   "market_meanness_index_1",
+   "market_meanness_index_2"
+  ],
+  "params": {
+   "length": 14,
+   "source_mode": "Price",
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "source_mode": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "marketefi": {
+  "args": [
+   "high",
+   "low",
+   "volume",
+   "kernel"
+  ],
+  "lines": [
+   "marketefi"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "mass": {
+  "args": [
+   "high",
+   "low",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "mass"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "mean_ad": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "mean_ad"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "mean_ad"
+  ],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "medium_ad": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "medium_ad"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "medium_ad"
+  ],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "medprice": {
+  "args": [
+   "high",
+   "low",
+   "kernel"
+  ],
+  "lines": [
+   "medprice"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "midpoint": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "midpoint"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": null,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "midprice": {
+  "args": [
+   "high",
+   "low",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "midprice"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 20,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "mod_god_mode": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume",
+   "n1",
+   "n2",
+   "n3",
+   "mode",
+   "use_volume",
+   "kernel"
+  ],
+  "lines": [
+   "mod_god_mode_1",
+   "mod_god_mode_2",
+   "mod_god_mode_3"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "n1": null,
+   "n2": null,
+   "n3": null,
+   "mode": null,
+   "use_volume": null,
+   "kernel": null
+  },
+  "kinds": {
+   "n1": "str",
+   "n2": "str",
+   "n3": "str",
+   "mode": "str",
+   "use_volume": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "mom": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "mom"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 10,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "momentum_ratio_oscillator": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "momentum_ratio_oscillator_1",
+   "momentum_ratio_oscillator_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "msw": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "msw_1",
+   "msw_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "mwdx": {
+  "args": [
+   "close",
+   "factor",
+   "kernel"
+  ],
+  "lines": [
+   "mwdx"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "factor": 0.5,
+   "kernel": null
+  },
+  "kinds": {
+   "factor": "float",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "nadaraya_watson_envelope": {
+  "args": [
+   "close",
+   "bandwidth",
+   "multiplier",
+   "lookback",
+   "kernel"
+  ],
+  "lines": [
+   "nadaraya_watson_envelope_1",
+   "nadaraya_watson_envelope_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "bandwidth": 8.0,
+   "multiplier": 3.0,
+   "lookback": 500,
+   "kernel": null
+  },
+  "kinds": {
+   "multiplier": "float",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "nama": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "nama"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "natr": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "natr"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "nma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "nma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "nonlinear_regression_zero_lag_moving_average": {
+  "args": [
+   "close",
+   "zlma_period",
+   "regression_period",
+   "kernel"
+  ],
+  "lines": [
+   "nonlinear_regression_zero_lag_moving_average_1",
+   "nonlinear_regression_zero_lag_moving_average_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "zlma_period": 15,
+   "regression_period": 15,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "normalized_volume_true_range": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close",
+   "volume",
+   "true_range_style",
+   "outlier_range",
+   "atr_length",
+   "volume_length"
+  ],
+  "lines": [
+   "normalized_volume_true_range_1",
+   "normalized_volume_true_range_2",
+   "normalized_volume_true_range_3",
+   "normalized_volume_true_range_4",
+   "normalized_volume_true_range_5"
+  ],
+  "idx": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "osc": [
+   "normalized_volume_true_range_1",
+   "normalized_volume_true_range_2",
+   "normalized_volume_true_range_5"
+  ],
+  "params": {
+   "true_range_style": null,
+   "outlier_range": null,
+   "atr_length": null,
+   "volume_length": null
+  },
+  "kinds": {
+   "true_range_style": "str",
+   "outlier_range": "str",
+   "atr_length": "int",
+   "volume_length": "int"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "nvi": {
+  "args": [
+   "close",
+   "volume",
+   "kernel"
+  ],
+  "lines": [
+   "nvi"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "obv": {
+  "args": [
+   "close",
+   "volume",
+   "kernel"
+  ],
+  "lines": [
+   "obv"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "on_balance_volume_oscillator": {
+  "args": [
+   "close",
+   "volume",
+   "obv_length",
+   "ema_length",
+   "kernel"
+  ],
+  "lines": [
+   "on_balance_volume_oscillator_1",
+   "on_balance_volume_oscillator_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "obv_length": 20,
+   "ema_length": 9,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ott": {
+  "args": [
+   "close",
+   "period",
+   "percent",
+   "ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "ott"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "percent": 0.1,
+   "ma_type": "VAR",
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "percent": "float",
+   "ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "parkinson_volatility": {
+  "args": [
+   "high",
+   "low",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "parkinson_volatility_1",
+   "parkinson_volatility_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "percentile_nearest_rank": {
+  "args": [
+   "close",
+   "length",
+   "percentage",
+   "kernel"
+  ],
+  "lines": [
+   "percentile_nearest_rank"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "percentage": 50.0,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "pivot": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "open",
+   "mode",
+   "kernel"
+  ],
+  "lines": [
+   "pivot_1",
+   "pivot_2",
+   "pivot_3",
+   "pivot_4",
+   "pivot_5",
+   "pivot_6",
+   "pivot_7",
+   "pivot_8",
+   "pivot_9"
+  ],
+  "idx": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "osc": [],
+  "params": {
+   "mode": 3,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "pma": {
+  "args": [
+   "close",
+   "kernel"
+  ],
+  "lines": [
+   "pma_1",
+   "pma_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "possible_rsi": {
+  "args": [
+   "close",
+   "period",
+   "rsi_mode",
+   "norm_period",
+   "normalization_mode",
+   "normalization_length",
+   "nonlag_period",
+   "dynamic_zone_period",
+   "buy_probability",
+   "sell_probability",
+   "signal_type",
+   "run_highpass",
+   "highpass_period",
+   "kernel"
+  ],
+  "lines": [
+   "possible_rsi_1",
+   "possible_rsi_2",
+   "possible_rsi_3",
+   "possible_rsi_4"
+  ],
+  "idx": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "rsi_mode": "regular",
+   "norm_period": 100,
+   "normalization_mode": "gaussian_fisher",
+   "normalization_length": 15,
+   "nonlag_period": 15,
+   "dynamic_zone_period": 20,
+   "buy_probability": 0.2,
+   "sell_probability": 0.2,
+   "signal_type": "zeroline_crossover",
+   "run_highpass": false,
+   "highpass_period": 15,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "rsi_mode": "str",
+   "normalization_mode": "str",
+   "signal_type": "str",
+   "run_highpass": "bool",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ppo": {
+  "args": [
+   "close",
+   "fast_period",
+   "slow_period",
+   "ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "ppo"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "fast_period": null,
+   "slow_period": null,
+   "ma_type": null,
+   "kernel": null
+  },
+  "kinds": {
+   "fast_period": "int",
+   "slow_period": "int",
+   "ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "premier_rsi_oscillator": {
+  "args": [
+   "close",
+   "rsi_length",
+   "stoch_length",
+   "smooth_length",
+   "kernel"
+  ],
+  "lines": [
+   "premier_rsi_oscillator"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "rsi_length": null,
+   "stoch_length": null,
+   "smooth_length": null,
+   "kernel": null
+  },
+  "kinds": {
+   "rsi_length": "int",
+   "stoch_length": "int",
+   "smooth_length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "pretty_good_oscillator": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "close",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "pretty_good_oscillator"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "price_density_market_noise": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "length",
+   "eval_period",
+   "kernel"
+  ],
+  "lines": [
+   "price_density_market_noise_1",
+   "price_density_market_noise_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [
+   "price_density_market_noise_2"
+  ],
+  "params": {
+   "length": 14,
+   "eval_period": 200,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "projection_oscillator": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "length",
+   "smooth_length",
+   "kernel"
+  ],
+  "lines": [
+   "projection_oscillator_1",
+   "projection_oscillator_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [
+   "projection_oscillator_1",
+   "projection_oscillator_2"
+  ],
+  "params": {
+   "length": 14,
+   "smooth_length": 4,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "psychological_line": {
+  "args": [
+   "close",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "psychological_line"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "psychological_line"
+  ],
+  "params": {
+   "length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "pvi": {
+  "args": [
+   "close",
+   "volume",
+   "initial_value",
+   "kernel"
+  ],
+  "lines": [
+   "pvi"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "initial_value": null,
+   "kernel": null
+  },
+  "kinds": {
+   "initial_value": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "pwma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "pwma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "qqe": {
+  "args": [
+   "close",
+   "rsi_period",
+   "smoothing_factor",
+   "fast_factor",
+   "kernel"
+  ],
+  "lines": [
+   "qqe_1",
+   "qqe_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [
+   "qqe_1",
+   "qqe_2"
+  ],
+  "params": {
+   "rsi_period": 14,
+   "smoothing_factor": 5,
+   "fast_factor": 4.236,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "qstick": {
+  "args": [
+   "open",
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "qstick"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "range_filter": {
+  "args": [
+   "close",
+   "range_size",
+   "range_period",
+   "smooth_range",
+   "smooth_period",
+   "kernel"
+  ],
+  "lines": [
+   "range_filter_1",
+   "range_filter_2",
+   "range_filter_3"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "range_size": 2.618,
+   "range_period": 14,
+   "smooth_range": true,
+   "smooth_period": 27,
+   "kernel": null
+  },
+  "kinds": {
+   "smooth_range": "bool",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "rank_correlation_index": {
+  "args": [
+   "close",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "rank_correlation_index"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "reflex": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "reflex"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "roc": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "roc"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 10,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "rocp": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "rocp"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 10,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "rocr": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "rocr"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 10,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "rogers_satchell_volatility": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close",
+   "lookback",
+   "signal_length",
+   "kernel"
+  ],
+  "lines": [
+   "rogers_satchell_volatility_1",
+   "rogers_satchell_volatility_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "lookback": 8,
+   "signal_length": 8,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "rolling_skewness_kurtosis": {
+  "args": [
+   "close",
+   "length",
+   "smooth_length",
+   "kernel"
+  ],
+  "lines": [
+   "rolling_skewness_kurtosis_1",
+   "rolling_skewness_kurtosis_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "smooth_length": 3,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "rolling_z_score_trend": {
+  "args": [
+   "close",
+   "lookback_period",
+   "kernel"
+  ],
+  "lines": [
+   "rolling_z_score_trend_1",
+   "rolling_z_score_trend_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "lookback_period": 20,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "rsi": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "rsi"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "rsi"
+  ],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "rsx": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "rsx"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "rsx"
+  ],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "sar": {
+  "args": [
+   "high",
+   "low",
+   "acceleration",
+   "maximum",
+   "kernel"
+  ],
+  "lines": [
+   "sar"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "acceleration": null,
+   "maximum": null,
+   "kernel": null
+  },
+  "kinds": {
+   "acceleration": "str",
+   "maximum": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "sgf": {
+  "args": [
+   "close",
+   "period",
+   "poly_order",
+   "kernel"
+  ],
+  "lines": [
+   "sgf"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "poly_order": 2,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "sinwma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "sinwma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "sma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "sma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 20,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "smma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "smma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "squeeze_momentum": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "length_bb",
+   "mult_bb",
+   "length_kc",
+   "mult_kc",
+   "kernel"
+  ],
+  "lines": [
+   "squeeze_momentum_2",
+   "squeeze_momentum_3"
+  ],
+  "idx": [
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "length_bb": 20,
+   "mult_bb": 2.0,
+   "length_kc": 20,
+   "mult_kc": 1.5,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "sqwma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "sqwma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "srwma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "srwma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "stc": {
+  "args": [
+   "close",
+   "fast_period",
+   "slow_period",
+   "k_period",
+   "d_period",
+   "fast_ma_type",
+   "slow_ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "stc"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "stc"
+  ],
+  "params": {
+   "fast_period": 12,
+   "slow_period": 26,
+   "k_period": 14,
+   "d_period": 3,
+   "fast_ma_type": "ema",
+   "slow_ma_type": "ema",
+   "kernel": null
+  },
+  "kinds": {
+   "fast_period": "int",
+   "slow_period": "int",
+   "k_period": "int",
+   "d_period": "int",
+   "fast_ma_type": "str",
+   "slow_ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "stoch": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "fastk_period",
+   "slowk_period",
+   "slowk_ma_type",
+   "slowd_period",
+   "slowd_ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "k",
+   "d"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [
+   "k",
+   "d"
+  ],
+  "params": {
+   "fastk_period": 14,
+   "slowk_period": 3,
+   "slowk_ma_type": "sma",
+   "slowd_period": 3,
+   "slowd_ma_type": "sma",
+   "kernel": null
+  },
+  "kinds": {
+   "slowk_ma_type": "str",
+   "slowd_ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "stochastic_connors_rsi": {
+  "args": [
+   "close",
+   "stoch_length",
+   "smooth_k",
+   "smooth_d",
+   "rsi_length",
+   "updown_length",
+   "roc_length",
+   "kernel"
+  ],
+  "lines": [
+   "k",
+   "d"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "stoch_length": 3,
+   "smooth_k": 3,
+   "smooth_d": 3,
+   "rsi_length": 3,
+   "updown_length": 2,
+   "roc_length": 100,
+   "kernel": null
+  },
+  "kinds": {
+   "smooth_k": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "stochastic_money_flow_index": {
+  "args": [
+   "close",
+   "volume",
+   "stoch_k_length",
+   "stoch_k_smooth",
+   "stoch_d_smooth",
+   "mfi_length",
+   "kernel"
+  ],
+  "lines": [
+   "k",
+   "d"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "stoch_k_length": 14,
+   "stoch_k_smooth": 3,
+   "stoch_d_smooth": 3,
+   "mfi_length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "stochf": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "fastk_period",
+   "fastd_period",
+   "fastd_matype",
+   "kernel"
+  ],
+  "lines": [
+   "k",
+   "d"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "fastk_period": null,
+   "fastd_period": null,
+   "fastd_matype": null,
+   "kernel": null
+  },
+  "kinds": {
+   "fastk_period": "int",
+   "fastd_period": "int",
+   "fastd_matype": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "supersmoother": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "supersmoother"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "supersmoother_3_pole": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "supersmoother_3_pole"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "supertrend": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "period",
+   "factor",
+   "kernel"
+  ],
+  "lines": [
+   "supertrend_1"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "factor": 0.5,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "factor": "float",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "swma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "swma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "tema": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "tema"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 20,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "tilson": {
+  "args": [
+   "close",
+   "period",
+   "volume_factor",
+   "kernel"
+  ],
+  "lines": [
+   "tilson"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "volume_factor": null,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "volume_factor": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "trend_continuation_factor": {
+  "args": [
+   "close",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "trend_continuation_factor_1",
+   "trend_continuation_factor_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "trend_direction_force_index": {
+  "args": [
+   "close",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "trend_direction_force_index"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "trend_follower": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume",
+   "matype",
+   "trend_period",
+   "ma_period",
+   "channel_rate_percent",
+   "use_linear_regression",
+   "linear_regression_period",
+   "kernel"
+  ],
+  "lines": [
+   "trend_follower"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "matype": "ema",
+   "trend_period": 20,
+   "ma_period": 20,
+   "channel_rate_percent": 1.0,
+   "use_linear_regression": true,
+   "linear_regression_period": 5,
+   "kernel": null
+  },
+  "kinds": {
+   "matype": "str",
+   "use_linear_regression": "bool",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "trend_trigger_factor": {
+  "args": [
+   "high",
+   "low",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "trend_trigger_factor"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "trendflex": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "trendflex"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": null,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "trima": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "trima"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 20,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "trix": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "trix"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 10,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "tsf": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "tsf"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "tsi": {
+  "args": [
+   "close",
+   "long_period",
+   "short_period",
+   "kernel"
+  ],
+  "lines": [
+   "tsi"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "long_period": 26,
+   "short_period": 12,
+   "kernel": null
+  },
+  "kinds": {
+   "long_period": "int",
+   "short_period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ttm_squeeze": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "length",
+   "bb_mult",
+   "kc_mult_high",
+   "kc_mult_mid",
+   "kc_mult_low",
+   "kernel"
+  ],
+  "lines": [
+   "ttm_squeeze_1",
+   "ttm_squeeze_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "bb_mult": 2.0,
+   "kc_mult_high": 1.0,
+   "kc_mult_mid": 1.5,
+   "kc_mult_low": 2.0,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ttm_trend": {
+  "args": [
+   "close",
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "ttm_trend"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "overlap": false
+ },
+ "twiggs_money_flow": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume",
+   "length",
+   "smoothing_length",
+   "ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "twiggs_money_flow_1",
+   "twiggs_money_flow_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "smoothing_length": 14,
+   "ma_type": "WMA",
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ui": {
+  "args": [
+   "close",
+   "period",
+   "scalar",
+   "kernel"
+  ],
+  "lines": [
+   "ui"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "scalar": 2.0,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "scalar": "float",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "ultosc": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "timeperiod1",
+   "timeperiod2",
+   "timeperiod3",
+   "kernel"
+  ],
+  "lines": [
+   "ultosc"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "ultosc"
+  ],
+  "params": {
+   "timeperiod1": null,
+   "timeperiod2": null,
+   "timeperiod3": null,
+   "kernel": null
+  },
+  "kinds": {
+   "timeperiod1": "str",
+   "timeperiod2": "str",
+   "timeperiod3": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "var": {
+  "args": [
+   "close",
+   "period",
+   "nbdev",
+   "kernel"
+  ],
+  "lines": [
+   "var"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 20,
+   "nbdev": 1.0,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "velocity": {
+  "args": [
+   "close",
+   "length",
+   "smooth_length",
+   "kernel"
+  ],
+  "lines": [
+   "velocity"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "smooth_length": 5,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "velocity_acceleration_convergence_divergence_indicator": {
+  "args": [
+   "close",
+   "length",
+   "smooth_length",
+   "kernel"
+  ],
+  "lines": [
+   "velocity_acceleration_convergence_divergence_indicator_1",
+   "velocity_acceleration_convergence_divergence_indicator_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "smooth_length": 5,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "vertical_horizontal_filter": {
+  "args": [
+   "close",
+   "length",
+   "kernel"
+  ],
+  "lines": [
+   "vertical_horizontal_filter"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "vlma": {
+  "args": [
+   "close",
+   "min_period",
+   "max_period",
+   "matype",
+   "devtype",
+   "kernel"
+  ],
+  "lines": [
+   "vlma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "min_period": 5,
+   "max_period": 50,
+   "matype": "sma",
+   "devtype": 0,
+   "kernel": null
+  },
+  "kinds": {
+   "matype": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "volatility_quality_index": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close",
+   "fast_length",
+   "slow_length",
+   "kernel"
+  ],
+  "lines": [
+   "volatility_quality_index_1",
+   "volatility_quality_index_2",
+   "volatility_quality_index_3"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "fast_length": 9,
+   "slow_length": 200,
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "volatility_ratio_adaptive_rsx": {
+  "args": [
+   "close",
+   "period",
+   "speed",
+   "kernel"
+  ],
+  "lines": [
+   "volatility_ratio_adaptive_rsx_1",
+   "volatility_ratio_adaptive_rsx_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [
+   "volatility_ratio_adaptive_rsx_1",
+   "volatility_ratio_adaptive_rsx_2"
+  ],
+  "params": {
+   "period": 14,
+   "speed": 0.5,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "volume_weighted_rsi": {
+  "args": [
+   "close",
+   "volume",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "volume_weighted_rsi"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [
+   "volume_weighted_rsi"
+  ],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "volume_weighted_stochastic_rsi": {
+  "args": [
+   "close",
+   "volume",
+   "rsi_length",
+   "stoch_length",
+   "k_length",
+   "d_length",
+   "ma_type",
+   "kernel"
+  ],
+  "lines": [
+   "k",
+   "d"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [
+   "d"
+  ],
+  "params": {
+   "rsi_length": 14,
+   "stoch_length": 14,
+   "k_length": 3,
+   "d_length": 3,
+   "ma_type": "WSMA",
+   "kernel": null
+  },
+  "kinds": {
+   "ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "volume_zone_oscillator": {
+  "args": [
+   "close",
+   "volume",
+   "length",
+   "intraday_smoothing",
+   "noise_filter",
+   "kernel"
+  ],
+  "lines": [
+   "volume_zone_oscillator"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "intraday_smoothing": true,
+   "noise_filter": 4,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "intraday_smoothing": "bool",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "vosc": {
+  "args": [
+   "close",
+   "short_period",
+   "long_period",
+   "kernel"
+  ],
+  "lines": [
+   "vosc"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "short_period": 12,
+   "long_period": 26,
+   "kernel": null
+  },
+  "kinds": {
+   "short_period": "int",
+   "long_period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "voss": {
+  "args": [
+   "close",
+   "period",
+   "predict",
+   "bandwidth",
+   "kernel"
+  ],
+  "lines": [
+   "voss_1",
+   "voss_2"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "predict": 3,
+   "bandwidth": 0.25,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "vpt": {
+  "args": [
+   "close",
+   "volume",
+   "kernel"
+  ],
+  "lines": [
+   "vpt"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "wad": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "kernel"
+  ],
+  "lines": [
+   "wad"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "wclprice": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "kernel"
+  ],
+  "lines": [
+   "wclprice"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "kernel": null
+  },
+  "kinds": {
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "wilders": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "wilders"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "willr": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "willr"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ },
+ "wma": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "wma"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 20,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "zig_zag_channels": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close",
+   "length",
+   "extend",
+   "kernel"
+  ],
+  "lines": [
+   "zig_zag_channels_1",
+   "zig_zag_channels_2",
+   "zig_zag_channels_3"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "osc": [],
+  "params": {
+   "length": 14,
+   "extend": true,
+   "kernel": null
+  },
+  "kinds": {
+   "length": "int",
+   "extend": "bool",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "zlema": {
+  "args": [
+   "close",
+   "period",
+   "kernel"
+  ],
+  "lines": [
+   "zlema"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": true
+ },
+ "zscore": {
+  "args": [
+   "close",
+   "period",
+   "ma_type",
+   "nbdev",
+   "devtype",
+   "kernel"
+  ],
+  "lines": [
+   "zscore"
+  ],
+  "idx": [
+   0
+  ],
+  "osc": [],
+  "params": {
+   "period": 14,
+   "ma_type": "sma",
+   "nbdev": 1.0,
+   "devtype": 0,
+   "kernel": null
+  },
+  "kinds": {
+   "period": "int",
+   "ma_type": "str",
+   "kernel": "str"
+  },
+  "series": [],
+  "overlap": false
+ }
+}

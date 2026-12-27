@@ -1,0 +1,1525 @@
+{
+ "AD": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume"
+  ],
+  "lines": [
+   "ad"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": false,
+  "lib_name": "ad"
+ },
+ "ADAPTIVEMSW": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "sine",
+   "lead_sine"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "params": {},
+  "overlap": false,
+  "lib_name": "adaptivemsw"
+ },
+ "ADOSC": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume"
+  ],
+  "lines": [
+   "adosc"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "short_period": 12,
+   "long_period": 26
+  },
+  "overlap": false,
+  "lib_name": "adosc"
+ },
+ "ADX": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "adx"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "adx"
+ },
+ "ADXR": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "adxr"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "adxr"
+ },
+ "AO": {
+  "args": [
+   "high",
+   "low"
+  ],
+  "lines": [
+   "ao"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": true,
+  "lib_name": "ao"
+ },
+ "APO": {
+  "args": [
+   "close"
+  ],
+  "lines": [
+   "apo"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "short_period": 12,
+   "long_period": 26
+  },
+  "overlap": true,
+  "lib_name": "apo"
+ },
+ "AROON": {
+  "args": [
+   "high",
+   "low"
+  ],
+  "lines": [
+   "aroon_down",
+   "aroon_up"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "params": {
+   "period": 25
+  },
+  "overlap": false,
+  "lib_name": "aroon"
+ },
+ "AROONOSC": {
+  "args": [
+   "high",
+   "low"
+  ],
+  "lines": [
+   "aroonosc"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 25
+  },
+  "overlap": false,
+  "lib_name": "aroonosc"
+ },
+ "ATR": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "atr"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "atr"
+ },
+ "AVGPRICE": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "avgprice"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": true,
+  "lib_name": "avgprice"
+ },
+ "BBANDS": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "bbands_lower",
+   "bbands_middle",
+   "bbands_upper"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "params": {
+   "period": 20,
+   "std_dev": 20
+  },
+  "overlap": true,
+  "lib_name": "bbands"
+ },
+ "BOP": {
+  "args": [
+   "open",
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "bop"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": false,
+  "lib_name": "bop"
+ },
+ "CCI": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "cci"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 20
+  },
+  "overlap": true,
+  "lib_name": "cci"
+ },
+ "CHAIKINMF": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume"
+  ],
+  "lines": [
+   "cmf"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "chaikinmf"
+ },
+ "CHANDELIEREXIT": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "long",
+   "short"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "params": {
+   "period": 14,
+   "step": 14
+  },
+  "overlap": true,
+  "lib_name": "chandelierexit"
+ },
+ "CMO": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "cmo"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "cmo"
+ },
+ "CVI": {
+  "args": [
+   "high",
+   "low"
+  ],
+  "lines": [
+   "cvi"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "cvi"
+ },
+ "DEMA": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "dema"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 20
+  },
+  "overlap": true,
+  "lib_name": "dema"
+ },
+ "DI": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "plus_di",
+   "minus_di"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "di"
+ },
+ "DM": {
+  "args": [
+   "high",
+   "low"
+  ],
+  "lines": [
+   "plus_dm",
+   "minus_dm"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "dm"
+ },
+ "DONCHIANCHANNEL": {
+  "args": [
+   "high",
+   "low"
+  ],
+  "lines": [
+   "lower",
+   "middle",
+   "upper"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "donchianchannel"
+ },
+ "DPO": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "dpo"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "dpo"
+ },
+ "DX": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "dx"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "dx"
+ },
+ "EF": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "ef"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "ef"
+ },
+ "ELDERRAY": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "bull",
+   "bear"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "elderray"
+ },
+ "EMA": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "ema"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 20
+  },
+  "overlap": true,
+  "lib_name": "ema"
+ },
+ "EMV": {
+  "args": [
+   "high",
+   "low",
+   "volume"
+  ],
+  "lines": [
+   "emv"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": true,
+  "lib_name": "emv"
+ },
+ "FISHER": {
+  "args": [
+   "high",
+   "low"
+  ],
+  "lines": [
+   "fisher",
+   "fisher_signal"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "fisher"
+ },
+ "FOSC": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "fosc"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "fosc"
+ },
+ "HIGHPASS": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "highpass"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "highpass"
+ },
+ "HILBERTTRANSFORM": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "in_phase",
+   "quadrature"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "params": {
+   "ss_period": 14,
+   "hp_period": 14
+  },
+  "overlap": false,
+  "lib_name": "hilberttransform"
+ },
+ "HMA": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "hma"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "hma"
+ },
+ "HOMODYNEDISCRIMINATOR": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "dc_period"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": false,
+  "lib_name": "homodynediscriminator"
+ },
+ "ICHIMOKU": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "conversion",
+   "base",
+   "leading_span_a",
+   "leading_span_b"
+  ],
+  "idx": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "params": {
+   "short_period": 12,
+   "long_period": 26
+  },
+  "overlap": true,
+  "lib_name": "ichimoku"
+ },
+ "INSTANTANEOUSTRENDLINE": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "trendline"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": true,
+  "lib_name": "instantaneoustrendline"
+ },
+ "KAMA": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "kama"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "kama"
+ },
+ "KELTNERCHANNEL": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "lower",
+   "middle",
+   "upper"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "params": {
+   "period": 14,
+   "step": 14
+  },
+  "overlap": true,
+  "lib_name": "keltnerchannel"
+ },
+ "KVO": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume"
+  ],
+  "lines": [
+   "kvo"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "short_period": 12,
+   "long_period": 26
+  },
+  "overlap": false,
+  "lib_name": "kvo"
+ },
+ "LINREG": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "linreg"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "linreg"
+ },
+ "MACD": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "macd_line",
+   "signal_line",
+   "histogram"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "params": {
+   "short_period": 12,
+   "long_period": 26,
+   "signal_period": 9
+  },
+  "overlap": true,
+  "lib_name": "macd"
+ },
+ "MARKETFI": {
+  "args": [
+   "high",
+   "low",
+   "volume"
+  ],
+  "lines": [
+   "marketfi"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": false,
+  "lib_name": "marketfi"
+ },
+ "MASS": {
+  "args": [
+   "high",
+   "low"
+  ],
+  "lines": [
+   "mass"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "mass"
+ },
+ "MAX": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "max"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "max"
+ },
+ "MD": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "md"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "md"
+ },
+ "MEDPRICE": {
+  "args": [
+   "high",
+   "low"
+  ],
+  "lines": [
+   "medprice"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": true,
+  "lib_name": "medprice"
+ },
+ "MFI": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume"
+  ],
+  "lines": [
+   "mfi"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "mfi"
+ },
+ "MIN": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "min"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "min"
+ },
+ "MOM": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "mom"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 10
+  },
+  "overlap": false,
+  "lib_name": "mom"
+ },
+ "MSW": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "msw_sine",
+   "msw_lead"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "msw"
+ },
+ "NATR": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "natr"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "natr"
+ },
+ "NVI": {
+  "args": [
+   "close",
+   "volume"
+  ],
+  "lines": [
+   "nvi"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": false,
+  "lib_name": "nvi"
+ },
+ "OBV": {
+  "args": [
+   "close",
+   "volume"
+  ],
+  "lines": [
+   "obv"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": false,
+  "lib_name": "obv"
+ },
+ "PIVOTPOINT": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "s3"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "pivotpoint"
+ },
+ "PPO": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "ppo"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "short_period": 12,
+   "long_period": 26
+  },
+  "overlap": true,
+  "lib_name": "ppo"
+ },
+ "PSAR": {
+  "args": [
+   "high",
+   "low"
+  ],
+  "lines": [
+   "psar"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "acceleration_factor": 0.02,
+   "max_acceleration_factor": 14
+  },
+  "overlap": true,
+  "lib_name": "psar"
+ },
+ "PVI": {
+  "args": [
+   "close",
+   "volume"
+  ],
+  "lines": [
+   "pvi"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": false,
+  "lib_name": "pvi"
+ },
+ "QSTICK": {
+  "args": [
+   "open",
+   "close"
+  ],
+  "lines": [
+   "qstick"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "qstick"
+ },
+ "ROC": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "roc"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 10
+  },
+  "overlap": false,
+  "lib_name": "roc"
+ },
+ "ROCR": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "rocr"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 10
+  },
+  "overlap": false,
+  "lib_name": "rocr"
+ },
+ "ROOFINGFILTER": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "roofing"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "ss_period": 14,
+   "hp_period": 14
+  },
+  "overlap": false,
+  "lib_name": "roofingfilter"
+ },
+ "RSI": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "rsi"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "rsi"
+ },
+ "SMA": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "sma"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 20
+  },
+  "overlap": true,
+  "lib_name": "sma"
+ },
+ "SMAENVELOPE": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "lower",
+   "middle",
+   "upper"
+  ],
+  "idx": [
+   0,
+   1,
+   2
+  ],
+  "params": {
+   "period": 14,
+   "percentage": 14
+  },
+  "overlap": true,
+  "lib_name": "smaenvelope"
+ },
+ "STDDEV": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "stddev"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 20
+  },
+  "overlap": true,
+  "lib_name": "stddev"
+ },
+ "STOCH": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "stoch_k",
+   "stoch_d"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "params": {
+   "k_period": 14,
+   "k_slow": 3,
+   "d_period": 3
+  },
+  "overlap": false,
+  "lib_name": "stoch"
+ },
+ "STOCHRSI": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "stochrsi"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "stochrsi"
+ },
+ "SUPERSMOOTHER": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "supersmoother"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "supersmoother"
+ },
+ "SUPERTREND": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "supertrend"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14,
+   "step": 14
+  },
+  "overlap": true,
+  "lib_name": "supertrend"
+ },
+ "TEMA": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "tema"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 20
+  },
+  "overlap": true,
+  "lib_name": "tema"
+ },
+ "TR": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "tr"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": false,
+  "lib_name": "tr"
+ },
+ "TRIMA": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "trima"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 20
+  },
+  "overlap": true,
+  "lib_name": "trima"
+ },
+ "TRIX": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "trix"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 10
+  },
+  "overlap": true,
+  "lib_name": "trix"
+ },
+ "TRVI": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "trvi"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "trvi"
+ },
+ "TSF": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "tsf"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "tsf"
+ },
+ "TYPPRICE": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "typprice"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": true,
+  "lib_name": "typprice"
+ },
+ "VHF": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "vhf"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "vhf"
+ },
+ "VOLATILITY": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "volatility"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "volatility"
+ },
+ "VORTEX": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "vi_up",
+   "vi_down"
+  ],
+  "idx": [
+   0,
+   1
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": false,
+  "lib_name": "vortex"
+ },
+ "VOSC": {
+  "args": [
+   "volume"
+  ],
+  "lines": [
+   "vosc"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "short_period": 12,
+   "long_period": 26
+  },
+  "overlap": false,
+  "lib_name": "vosc"
+ },
+ "VWAP": {
+  "args": [
+   "high",
+   "low",
+   "close",
+   "volume"
+  ],
+  "lines": [
+   "vwap"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": true,
+  "lib_name": "vwap"
+ },
+ "VWMA": {
+  "args": [
+   "close",
+   "volume"
+  ],
+  "lines": [
+   "vwma"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "vwma"
+ },
+ "WAD": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "wad"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": false,
+  "lib_name": "wad"
+ },
+ "WCPRICE": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "wcprice"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {},
+  "overlap": true,
+  "lib_name": "wcprice"
+ },
+ "WILDERS": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "wilders"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "wilders"
+ },
+ "WILLR": {
+  "args": [
+   "high",
+   "low",
+   "close"
+  ],
+  "lines": [
+   "willr"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "willr"
+ },
+ "WMA": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "wma"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 20
+  },
+  "overlap": true,
+  "lib_name": "wma"
+ },
+ "ZLEMA": {
+  "args": [
+   "real"
+  ],
+  "lines": [
+   "zlema"
+  ],
+  "idx": [
+   0
+  ],
+  "params": {
+   "period": 14
+  },
+  "overlap": true,
+  "lib_name": "zlema"
+ }
+}

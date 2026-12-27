@@ -1,618 +1,192 @@
-# pylightcharts
+<p align="center">
+  <img src=".github/assets/logo.png" width="120" alt="minibt desk logo">
+</p>
 
-[![PyPI](https://img.shields.io/pypi/v/pylightcharts.svg)](https://pypi.org/project/pylightcharts/)
-[![Python versions](https://img.shields.io/pypi/pyversions/pylightcharts.svg)](https://pypi.org/project/pylightcharts/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/MiniBtMaster/pylightcharts/blob/main/LICENSE)
-[![Docs](https://img.shields.io/badge/docs-mkdocs--material-blue.svg)](https://github.com/MiniBtMaster/pylightcharts/tree/main/docs)
+<h1 align="center">minibt desk</h1>
 
-[English](README.md) | **简体中文**
+<p align="center"><b>把行情、研究、策略和交易，都留在你自己的电脑里。</b></p>
 
-[TradingView Lightweight Charts™](https://github.com/tradingview/lightweight-charts)
-的 Python 绑定，目标是**近乎完整的 API 覆盖**与 Pythonic 的调用体验。
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-1f1f1f?style=flat-square" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-1f1f1f?style=flat-square" alt="Platform: Windows x64">
+  <img src="https://img.shields.io/badge/python-3.12%20%7C%203.13-1f1f1f?style=flat-square" alt="Python 3.12 | 3.13">
+  <a href="https://github.com/MiniBtMaster/minibt/releases"><img src="https://img.shields.io/github/v/release/MiniBtMaster/minibt?style=flat-square&color=1f1f1f" alt="Latest release"></a>
+  <a href="https://github.com/MiniBtMaster/minibt/stargazers"><img src="https://img.shields.io/github/stars/MiniBtMaster/minibt?style=flat-square&color=1f1f1f" alt="Stars"></a>
+  <img src="https://img.shields.io/badge/free-open%20source-f36b21?style=flat-square" alt="Free and open source">
+</p>
 
-> 状态：**Lightweight Charts v5.2.1 API 全覆盖（150/150 个接口方法）** ——
-> 17 个指标、13 种画线、数值轴、格式化器、v5 插件、声明式 primitive、自定义序列、
-> 自定义水平轴，CI 覆盖 JS + Python 测试与文档。
-> 逐方法对照表：[`API_IMPLEMENTATION_REPORT.md`](https://github.com/MiniBtMaster/pylightcharts/blob/main/docs/advanced/api-implementation-report.md)。
->
-> 另有一层 **金融插件（financial panels）** —— TradingView 风格的行情插件（行情表、
-> 自选、筛选器、热力图、跑马灯、报价头、技术分析、季节性、新闻、日历、品种详情…），
-> 渲染在同一个宿主页上、由 Python 驱动。见[金融插件](#金融插件tradingview-风格插件)。
->
-> 更新日志：[`docs/changelog.md`](docs/changelog.md) —— 当前 **0.2.5**。
+<p align="center">
+  <a href="README.md">English</a> ·
+  <b>简体中文</b> ·
+  <a href="README.zh-TW.md">繁體中文</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ru.md">Русский</a>
+</p>
 
-## 工作原理
+**一个运行在你自己的电脑上、从界面到工具链都开放可查的本地量化工作台。**
 
-这**不是**在 Python 里重新实现图表引擎，而是把官方、经过实战检验的 JavaScript
-渲染器嵌进 WebView（pywebview / Qt WebEngine / wx / Jupyter / Streamlit），由 Python 驱动。
+行情、图表、回测、策略实验室与可审计的 AI Agent，都在同一个桌面里。你的数据、策略、布局和日志留在本机，账号与密钥握在你自己手里；开源免费，不联网也能完整打开离线工作区。
 
-```
-Python API  ──►  JSON / JS 桥  ──►  Lib.Handler (TypeScript)  ──►  Lightweight Charts v5
-```
+<p align="center"><img src="docs/assets/desk-home.png" alt="minibt desk 离线工作区"></p>
 
-因为像素与交互都来自上游库，视觉保真度与性能与 JS 版一致。
+> 截图：`minibt desk --offline`（v1.4.1，Windows，内置 `l2609_60` 示例数据）。
+> 内置 CSV（`sample_btc_daily`、`sample_eth_daily`、`sample_spy_daily` 与期货样例）全部是**合成演示数据**，不是真实行情。
 
-## API 覆盖
+## 开放设计
 
-pylightcharts 直接驱动上游引擎，因此 Lightweight Charts v5.2.1 的**每个公开方法**都能触达。
-覆盖率由 `scripts/check_api_coverage.py`（解析上游 `typings.d.ts`）度量：
+minibt desk 不是一坨封闭的大应用，而是一套本地优先的平台 + 清晰分工的模块。
 
-| 分组 | 覆盖率 |
-|---|---|
-| `IChartApi` / `ISeriesApi` / `ITimeScaleApi` / `IPriceScaleApi` / `IPaneApi` / `IPriceLine` | 100% |
-| v5 插件（序列标记、涨跌标记、文字与图片水印） | 100% |
-| `ISeriesPrimitive` / `IPanePrimitive`（Python 侧声明式） | 100% |
-| `ICustomSeriesPaneView` / `ICustomSeriesPaneRenderer` | 100% |
-| `IHorzScaleBehavior`（自定义水平轴） | 100% |
-| 选项 / 类型别名（约 120 个） | 100% 透传 |
-| 11 个枚举 + 全部顶层函数 | 已导出（`Lib.*` + `pylightcharts.constants`） |
+- **本地优先，不是云端锁定。** 行情缓存、布局、策略、日志和模拟账户都在你的机器上；`--offline` 不需要任何行情账号，也能打开本地图表和示例数据。
+- **同一套契约，内外一视同仁。** 数据源、指标、策略都通过公开契约和 `PluginManifest` 接入；内置能力与第三方扩展走同一套发现、启用和检查机制。
+- **人和 AI 使用同一套动作。** 你在界面里能做的事，PI 助手、MCP 和 CLI 也能通过同一条命令表 / 工具表完成；每一次工具调用都有卡片记录，危险操作与实盘下单需要按权限确认。
+- **从研究到交易，共用同一套策略代码。** 指标、回测、回放、模拟和（已支持的）实盘共用 Python 策略；回测结果可导出复现清单与分享报告。
+- **没有魔法，全部可查。** 数据来自哪里、是否延迟、缺口多少、行情源是否健康、AI 改了哪一步，都尽量在界面上给出出处与状态。
 
-```bash
-python scripts/check_api_coverage.py          # 打印覆盖矩阵
-python scripts/check_api_coverage.py --check  # 覆盖率回退时让 CI 失败
-```
+<p align="center"><img src="docs/assets/desk-slideshow.gif" alt="minibt desk 功能轮播演示"></p>
 
-逐方法对照表与有意为之的差异清单：
-[`API_IMPLEMENTATION_REPORT.md`](https://github.com/MiniBtMaster/pylightcharts/blob/main/docs/advanced/api-implementation-report.md)。
+## 核心模块
 
-## 金融插件（TradingView 风格插件）
+**行情与市场：报价、筛选、热力图和自选。** 多市场放在同一个报价页里。
+- 市场分类覆盖全部、期货、股票、加密货币与全球；类型 / 交易所筛选、搜索、虚拟滚动报价表、sparkline、底部跑马灯
+- 自选与分组、行情表、涨跌 / 异动 / 区间提醒、股票筛选器、热力图与下钻、财经日历与资讯、品种详情
+- 多路行情源：天勤（TQSDK）、CTP / XTP 柜台、富途 OpenD、Binance / Bybit / OKX、Yahoo 延迟全球行情、Swissquote 实时外汇、MT5、IB
+- 行情源健康状态机：状态面板、失败退避、停止加载 / 重连、断线暂停提示与恢复补偿；数据质量（合成 / 本地 / 实时 / 延迟 / 历史）、缺口与末根过旧提示
+- 本地数据：CSV、Parquet、通达信本地数据、行情录制；导入的文件可以挂指标、挂策略、跑回测
 
-在图表引擎之上，pylightcharts 还带一层 **panels（插件）**（`pylightcharts.panels`），
-把 TradingView 那一批 widget 用**同一个宿主页上的 DOM 组件**实现 —— 不额外起图表实例，
-所以几百行表格、几百块热力瓦片都很便宜。插件建在 `Window` 上（图表的 `win`，或
-无图表的 `QtPanel`），由 Python 驱动：
+<p align="center"><img src="docs/assets/desk-quote1.png" alt="minibt desk 行情报价列表"></p>
+<p align="center"><img src="docs/assets/desk-quote2.png" alt="minibt desk 行情热力图"></p>
 
-```python
-from pylightcharts import QtPanel
-from pylightcharts.panels import Column, DataGrid, Heatmap, MarketData, TickerTape
+**看盘图表：TradingView 风格的 Python 原生图表。**
+- 多图布局：单图、双图、三图、四图、六图、九图等预设，每格独立合约 / 周期 / 指标，布局可保存、导入、导出
+- 20 种图表类型：美国线、K 线、空心 K 线、黑金 K 线、成交量蜡烛、线形、阶梯线、面积、HLC 区域、基线、柱状、高-低、平均 K 线、Renko 砖形图、Kagi 卡吉图、P&F 点数图、Line Break、Range 与 Footprint 足迹图
+- 指标就是 Python：内置 Pandas-TA、TA-Lib、TradingView、Tulip、FinTA、BtInd、TqTa、TqFunc、Factors、Pair、Alpha101 / Alpha191 等指标库；支持自定义 `BtIndicator`、参数持久化、主副图与共享副图
+- 画线与预警：趋势线、水平线、通道、斐波那契、形态、箭头、文本等画线工具与工具箱；价格 / 指标线 / 指标信号 / 画线条件预警，支持多条件组合、冷却重复触发、声音 / 桌面 / Ops 通知
+- 看盘细节：二级报价、盘口 / DOM、成交量分布、比较商品、时区切换、休市缺口压缩、逐 K 线回放、多周期策略自动分格；右侧栏集成自选、预警、对象树、数据质量与 PI 会话
 
-panel = QtPanel()
-MarketData(panel.win, groups, columns=[Column('symbol', '代码'), ...])
-Heatmap(panel.win, [{'symbol': '聚乙烯', 'value': 9, 'chg_pct': 1.2}, ...],
-        color_scheme='cn')
-TickerTape(panel.win, items, speed=70)
-panel.get_webview().show()
-```
+<p align="center"><img src="docs/assets/desk-chart.png" alt="minibt desk 看盘图表页"></p>
 
-| 插件 | 对应的 TradingView widget |
-|---|---|
-| `QuoteBoard` | 行情报价页：类型/交易所 chips + 报价表 + Ticker + 加载/空态 |
-| `SymbolSearch` / `AlertDialog` | 商品搜索 / 预警对话框 |
-| `IndicatorPicker` / `TemplatePicker` | 指标选择器（★ 收藏）/ 指标模板 |
-| `DataGrid` / `Column` | 行情表基础原语 |
-| `MarketData`、`Watchlist` | Market Data / Market Overview / Market Summary / Watchlist |
-| `Screener` + `FilterBar` | Screener（条件、命名预设、JSON 持久化） |
-| `Heatmap`（`StockHeatmap` / `CryptoHeatmap` / `EtfHeatmap` / `ForexHeatmap`） | Stock / Crypto / ETF / Forex Heatmap |
-| `Ticker`（`TickerTape` / `TickerTag` / `SingleTicker` / `Tickers`） | Ticker Tape / Tag / Single Ticker / Tickers |
-| `OrderTicket` | 买入 / 点差 / 卖出报价块（下单票据） |
-| `QuoteHeader` / `SymbolInfo` / `SymbolOverview` / `MiniChart` | Symbol Info / Symbol Overview / Mini Chart |
-| `TechnicalAnalysis`（+ `ta_summary`） | Technical Analysis（仪表盘 + 振荡器 / 均线表） |
-| `SeasonalChart`（+ `seasonal_monthly`） | Seasonal Chart |
-| `EconomicCalendar` / `FundamentalData` / `CompanyProfile` / `BrokerRating` / `BrokerReviews` | 品种详情壳 |
-| `NewsFeed` / `TopStories` / `TextBlock` | Top Stories / 新闻 |
+**量化研究与回测：从想法到可复现结果。**
+- 策略 API 简洁：约 20 行即可完成一个完整策略；`Bt().run()` 默认使用 pylightcharts 原生窗口，也支持 Bokeh 与浏览器模式
+- 双回测引擎：逐 K 线策略回测 + Cython 信号级快速回测；权益曲线、回撤、交易明细、止损止盈、多策略对比
+- 参数优化：网格搜索、Optuna 贝叶斯优化，单目标 / 多目标 / 加权；优化过程与试验表在策略实验室中查看
+- 研究工作台：`minibt.lab` 提供因子评估、walk-forward、Sharpe / PSR / DSR / PBO、bootstrap、实验台账与准入门槛
+- 策略编辑器：LSP（补全 / 悬停 / 跳转 / 诊断）、断点调试、热重载、草稿恢复、历史快照、模板与代码片段、分屏与只读叠加
+- 结果输出：可复现 manifest（`minibt repro show / verify`）、自包含 HTML 分享报告、CSV / JSON 导出
 
-- **主题**：每个插件都跟随窗口主题 —— `chart.win.theme('light')`（或默认的 `'dark'`）；
-  之后创建的插件会自动继承。深浅两套样式都完整。
-- **数据**：库**不带行情数据** —— 由宿主喂 rows / items / quotes（minibt、tqapi、CSV…）。
-  新闻 / 基本面 / 日历 / 券商这几个是 UI + 数据契约的**壳**。
-- **示例**：`examples/13_panels/01_data_grid.py` … `15_alert_dialog.py`
-  （0.1.6 新增 `12_quote_board` / `13_symbol_search` / `14_indicator_picker` /
-  `15_alert_dialog`，均支持 `--check`，部分支持 `--snapshot`）。`10_gallery.py` 是全部插件的总览。
-  指南：
-  [`docs/guide/panels.md`](docs/guide/panels.md)。
+<p align="center"><img src="docs/assets/desk-lap.png" alt="minibt desk 策略实验室"></p>
 
-## 致谢 / 许可
+**AI Agent：PI 助手、MCP 与 CLI 共用可审计工具。**
+- 应用内 PI 助手：独立 PI 工作区、图表右侧栏 PI 会话页、悬浮球；工具卡片显示 Agent 调用了哪些 desk 命令，支持多会话、分支 / 重新生成、上下文压缩、费用 / 用量显示
+- 对外连接：标准输入输出 MCP 服务器（`python -m minibt.desk.mcp`）、HTTP / CLI 脚本入口（`python -m minibt.desk.cli`）与 VS Code 扩展 `minibt-charts`
+- 权限与审计：危险工具确认卡、实盘下单二次确认、风险审计字段、审计日志 `~/.minibt/ai/audit.jsonl`；模型与 API Key 配置留在本机
+- 模型配置：在 PI 中接入你选择的模型供应商，Agent 通过显式工具读取当前图表 / 回测上下文，而不是隐藏动作
 
-- Python 层、GUI 后端与画线插件派生自
-  [lightweight-charts-python](https://github.com/louisnw01/lightweight-charts-python)（MIT）。
-- 图表引擎是
-  [TradingView Lightweight Charts™](https://github.com/tradingview/lightweight-charts)
-  （Apache-2.0），见 `NOTICE`。
+<p align="center"><img src="docs/assets/desk-pi.png" alt="minibt desk PI 助手"></p>
 
-## 从 lightweight-charts-python 迁移
+**交易、账户与行情源：模拟默认，实盘显式确认。**
+- 账户与交易：账户概览卡、持仓 / 委托 / 成交 / 未成委托、下单 / 平仓 / 撤单 / 反手 / 全撤、模拟账户与多账户切换（按页面 / 图格隔离）
+- 接入通道：TQSDK 天勤期货（快期模拟 / 实盘）、CTP / XTP 期货柜台、富途 OpenD 股票与模拟交易、本地模拟账户；加密货币目前为只读行情
+- 回放与模拟：逐 K 线回放、本地模拟撮合与台账、策略实盘多进程运行与停止
+- 安全边界：本地优先、默认只绑定 `127.0.0.1`；API Token、MCP 工具作用域和实盘确认均可配置；不把账号凭据与第三方行情数据打进安装包
 
-pylightcharts 保留了原包的每个类、方法与模块级名字（由 `tests/test_lwc_compat.py` 保证），
-因此现有代码加一行 shim 即可运行：
+<p align="center"><img src="docs/assets/desk-chart-pi.png" alt="minibt desk 图表与 PI 助手"></p>
 
-```python
-from pylightcharts.compat import install_alias
-install_alias()                     # 必须在任何 `import lightweight_charts` 之前
+**开发者与扩展：把数据、指标、策略变成可复用插件。**
+- 插件系统：`PluginManifest`、`PluginRegistry` 与桌面插件管理页；支持适配器、策略、指标等类型，内置与第三方插件走同一套索引导出 / 校验 / 认证流程
+- 贡献模板：`contrib/templates/` 提供数据适配器、策略、指标模板与合成 fixtures；提交前运行 `python scripts/check_plugin_templates.py`
+- 扩展入口：Python 指标 / 策略、MCP 工具、命令表、模块 SDK、VS Code 扩展；公开契约包括 `BacktestResult`、`DataCatalog`、`ChartModel`、`PluginManifest` 等
+- 本地开发者工具：`minibt doctor` 环境体检、`minibt bench` 性能基准、`minibt plugins` 插件索引、`python -m minibt desk.headless` 无头服务
 
-import lightweight_charts            # -> pylightcharts
-lightweight_charts.widgets.QWebEngineView = MyPyQt6WebEngineView   # 猴子补丁依然可用
-```
+## 社区与扩展
 
-或者直接改导入：
+社区贡献的数据适配器、策略和指标使用与官方相同的公开契约，可直接通过插件系统启用与检查。
 
-```diff
-- from lightweight_charts.util import Events, JSEmitter
-- from lightweight_charts.widgets import QtChart
-+ from pylightcharts.util import Events, JSEmitter
-+ from pylightcharts.widgets import QtChart
-```
+- 贡献模板与评审清单：[`contrib/README.md`](contrib/README.md) · [`contrib/REVIEW_CHECKLIST.md`](contrib/REVIEW_CHECKLIST.md)
+- 插件模板说明：[`docs/en/plugin-templates.md`](docs/en/plugin-templates.md)
+- 行为准则：[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) · 安全问题：[`SECURITY.md`](SECURITY.md)
+- 贡献指南：[`CONTRIBUTING.md`](CONTRIBUTING.md)
 
-## Qt 集成
+## 使用指南
 
-在桌面应用里，`QtChart` 把图表嵌入一个 `QWebEngineView`：
+新接触 minibt desk？先跑一遍离线工作区，再按场景挑一篇 5 分钟指南：
 
-```python
-from PyQt6.QtWidgets import QApplication
-from pylightcharts.qt import prepare_qt
+- 文档索引：[`docs/en/README.md`](docs/en/README.md) · 完整中文文档：[minibt.cn](https://www.minibt.cn)
+- 中文指南：[minibt 回测框架使用指南](docs/zh/backtest-framework.md) · [版本更新亮点](docs/zh/release-highlights.md) · [VS Code 扩展 minibt-charts](docs/zh/minibt-charts.md)
+- 5 分钟上手：[回测](docs/en/quickstart-backtest.md) · [CSV / Parquet](docs/en/quickstart-csv.md) · [MCP / Agent](docs/en/quickstart-mcp.md) · [Docker / 无头](docs/en/quickstart-docker.md)
+- 专题教程：[本地 CSV 图表与回测](docs/en/tutorial-csv-desk.md) · [加密货币只读行情](docs/en/tutorial-crypto.md) · [美股 / 港股](docs/en/tutorial-us-stocks.md)
+- 演示与原型：[60 秒演示脚本](docs/en/demo-60s.md) · [浏览器 Playground](docs/en/playground/index.html) · [示例分享报告](docs/en/report-example.html)
+- 发布与校验：[全局预览说明](docs/en/global-preview.md) · [性能基准](docs/en/benchmark.md) · [发布检查清单](docs/RELEASE_CHECKLIST.md) · [机器可读摘要](docs/en/llms.txt)
 
-prepare_qt('PyQt6')          # 必须在 QApplication 之前选定绑定
-app = QApplication([])
+## 快速开始
 
-from pylightcharts.widgets import QtChart
-chart = QtChart(toolbox=True)
-chart.set(df)
-chart.get_webview().show()
-app.exec()
-```
-
-`QtWebEngineWidgets` 必须在 `QApplication` 存在**之前**导入，所以 `prepare_qt()` 要放最前；
-也可以设 `$PYLIGHTCHARTS_QT` 来选绑定。完整细节 —— 多图 `sync()`、截图、Chromium 网络噪音 ——
-见 `docs/guide/qt.md`。
-
-## 示例
-
-### 完整 API 巡览（`examples/11_api_tour/`）
-
-可运行、可视化的脚本，逐一走遍**每个公开 API**。每个文件都暴露 `build(chart)`
-（可在测试里用无头方式驱动）与打开窗口的 `main()`：
-
-| 文件 | 覆盖内容 |
-|---|---|
-| `01_chart_and_data.py` | `set` / `update` / `update_from_tick` / `batch`、布局、网格、十字线、图例、水印、蜡烛与成交量样式、精度、选项 |
-| `02_series_types.py` | Line/Area/Bar/Baseline/Histogram/Candlestick、价格线、标记、数据回读、坐标换算、排序、pane |
-| `03_scales_and_queries.py` | 时间轴（滚动 / 范围 / 换算 / 格式化器）、价格轴、pane 查询、`chart_options`、`chart_element`、`version` |
-| `04_events.py` | click / dblclick / crosshair / range / visible-time / size / data-changed / new-bar / search / 热键 |
-| `05_drawings.py` | 全部 13 种画线 + `vertical_span`，以及 `update` / `delete` / `options` |
-| `06_panes.py` | pane、stretch / height / preserve、pane primitive、pane 级序列 |
-| `07_indicators.py` | 全部 17 个指标、`add_indicator`、`add_computed_series` |
-| `08_custom_series.py` | 每种形状 + 预设 + 自定义 pane-view spec |
-| `09_plugins.py` | 标记 / 涨跌标记 / 文字与图片水印的生命周期 |
-| `10_primitives.py` | 声明式 series 与 pane primitive，全部扩展点 |
-| `11_callbacks.py` | 格式化器、刻度、价格格式、autoscale、常量 |
-| `12_numeric_and_scale.py` | YieldCurve / Options 图，自定义水平轴 |
-| `13_workspace.py` | 表格、顶栏控件、工具箱、子图、sync、截图 |
-| `14_multi_chart_layout.py` … `23_fill_between_gaps.py` | 页面顶栏、整站主题、tooltip、双品种、无限历史、指标副图、stem/scatter、多行文本、NaN 断线与色带断点 —— 见 `examples/11_api_tour/README.md` |
-| `24_layouts_and_legend_settings.py` | 迁移期加的扩展：2D `arrange_tiles(dividers=True)` 布局、图例齿轮（`enable_legend_settings`）与常显图例行（`pin_legend_row`），以及指标线样式助手（`set_line_*` / `set_price_visible` / `is_visible`）+ `chart.remove()` |
-| `25_live_value_table.py` … `27_volume_profile_live.py` | 十字光标驱动的指标数值表格 + 实时刷新（`25`），以及**成交量分布图（Volume Profile）**配方（`26` 静态 / `27` 实时）—— 跟随鼠标、贴在可视范围最右端的横向成交量分布 —— 见 `examples/11_api_tour/README.md` |
-
-### 金融插件示例（`examples/13_panels/`）
-
-十一个脚本覆盖插件层（模拟数据、支持 `--snapshot`、`PYLIGHTCHARTS_QT=` 切换绑定）：
-`01_data_grid`、`02_sparkline`、`03_market_data`、`04_ticker_and_quote`、`05_heatmap`、
-`06_seasonal`、`07_screener`、`08_details`、`09_technical`，以及 `10_gallery.py` ——
-最后一个把所有插件铺成可滚动网格，一屏看全 —— 再加 `11_sim_account_shell.py`
-（整页模拟账号壳：表格 + 下单窗口）。见
-[`examples/13_panels/README.md`](examples/13_panels/README.md)。
-
-### 早期十个专题示例
-
-`examples/1_setting_data` … `examples/12_browser` 每个只讲一个主题、自带数据：
-加载 OHLCV、实时 K 线、tick 更新、指标线、样式、回调、内置指标、无头 PNG 渲染、
-浏览器标签页里的图表（`examples/12_browser/static.py` 与 `live.py`，都带主图 SMA 和副图 RSI）、
-自定义序列与 PyQt6 窗口。从 `examples/1_setting_data/setting_data.py` 开始看。
-
-## 开发
+从 [Releases](https://github.com/MiniBtMaster/minibt/releases) 下载 Windows 安装包运行，或者从源码 / PyPI 启动：
 
 ```bash
-# 构建 JS 桥 + 把引擎 vendored 进 pylightcharts/js/
-cd jslib && npm install && npm run build
-
-# 可编辑模式安装 Python 包
-cd .. && pip install -e .
-
-# ...或用需求文件（pyproject.toml 始终是唯一的真源）
-pip install -r requirements.txt        # 仅运行时
-pip install -r requirements-dev.txt    # + 测试、e2e、文档、构建
+pip install minibt
+minibt desk --offline          # 桌面窗口（Qt）
+# 或：minibt desk --offline --browser   # 浏览器壳
 ```
 
-### 测试
+接国内期货（天勤 / 快期模拟）时可传入账号，或直接在登录框里登录：
 
 ```bash
-# 单元测试：断言 Python 桥生成的 JS（无需浏览器）
-python -m pytest -m "not slow"
-
-# e2e：在无头 Chromium 里跑构建产物并检查渲染像素
-python tests/e2e/smoke.py
-
-# 无头渲染测试（Playwright 或本地 Chrome/Edge）
-python -m pytest tests/test_headless.py
-
-# 全栈：真实 pywebview 窗口 + 真实图表引擎（需要桌面会话）
-python tests/e2e/full_stack.py
-
-# 性能：JSON 与大块二进制数据传输对比
-python tests/e2e/benchmark.py 100000
+minibt desk --user 账号 --password 密码
+minibt desk --user 账号 --password 密码 --no-stocks
+minibt desk --futu-host 127.0.0.1 --futu-port 11111   # 股票：本机 FutuOpenD
 ```
 
-CI（`.github/workflows/ci.yml`）会构建 bundle、校验提交的产物是否最新、在
-Linux/Windows/macOS 上跑单元测试、在无头 Chromium 里渲染，并验证 wheel 里带了 JS 资源。
+**当前平台支持：**
 
-### 待办（刻意未做）
-
-那些"能做但暂时不做"的功能 —— 布局分割条的触摸拖动、网格布局、销毁图表、
-色带 primitive 的 `zOrder` 等 —— 都收集在
-[`docs/advanced/deferred.md`](https://github.com/MiniBtMaster/pylightcharts/blob/main/docs/advanced/deferred.md)，
-每条都写了所在文件与实现思路。以后发现类似情况往那里加，而不是在源码里留一个裸 `TODO`。
-
-### 打包
-
-```bash
-cd jslib && npm run build      # 重新生成 pylightcharts/js/*
-cd .. && python -m build       # sdist + wheel（JS 资源是 package-data）
-twine upload dist/*
-```
-
-构建好的 `pylightcharts/js/` 文件是**故意提交**的，这样 `pip install` 无需 Node。
-提交前务必先跑 `npm run build`。
-
-### 桥的规则
-
-- 即发即弃的调用走 `Window.invoke`（传输层会追加 `;undefined`，避免 pywebview
-  序列化一个活的 chart 对象）。
-- **返回对象**的方法必须用 `store_as=...`；只有基本类型才可以走 `invoke_get`。
-  用 `invoke_get` 返回活对象会炸。
-- 往返调用按请求 id 串行化并配对；JS 报错会抛 `pylightcharts.util.BridgeError`，而不是返回 `None`。
-- Chart 与 series 有同名方法（`apply_options`）；它们被刻意区分（`series_options`、`data_points`）
-  以避免 MRO 遮蔽。
-- 升级 lightweight-charts：`npm pack lightweight-charts@X`，迁移破坏性变更，`npm run build`，
-  再跑 e2e 套件。
-
-### 通用桥
-
-新功能不应需要改 TypeScript。任意活对象上的任意方法都能从 Python 调用：
-
-```python
-chart._invoke('addSeries', 'Area', 'my area', {'lineWidth': 2}, handle)
-chart.win.invoke(f'{series.id}.series', 'applyOptions', {'lineWidth': 3})
-```
-
-handle 要么通过 `Lib.register(...)` 注册，要么是点号窗口路径（`window.abcdefgh.chart`）。
-`{'$ref': handle}` 参数会被解析成活对象，所以接收对象的 API 也能用：
-
-```python
-series.attach_primitive('myPrimitive')   # -> attachPrimitive({"$ref": "myPrimitive"})
-```
-
-见 `jslib/src/general/rpc.ts`。
-
-### 全量选项
-
-`apply_options(**kwargs)` 接受底层 API 的任意选项，并自动把 `snake_case`
-键转成 `camelCase`：
-
-```python
-chart.apply_options(auto_size=True, localization={'price_format': {'precision': 4}})
-chart.time_scale_options(right_offset=5, bar_spacing=8)   # 时间轴
-series.apply_options(line_width=3, crosshair_marker_visible=False)
-get = chart.get_price_scale('left'); get.set_mode('logarithmic')
-```
-
-### 指标
-
-纯 pandas 实现，无额外依赖。主图叠加型画在价格 pane，振荡型自动建自己的 pane：
-
-```python
-chart.add_sma('close', 20)
-chart.add_ema('close', 50, color='#2196F3')
-chart.add_bollinger('close', 20, 2)      # -> (upper, middle, lower)
-chart.add_donchian(20)
-chart.add_vwap()
-
-chart.add_rsi(14)                        # 独立 pane + 70/30 参考线
-chart.add_macd()                         # 独立 pane -> (macd, signal, histogram)
-chart.add_stochastic()                   # 独立 pane -> (%K, %D)
-chart.add_atr(14)
-chart.add_adx(14)                        # 独立 pane -> (adx, +DI, -DI)
-chart.add_obv()                          # 独立 pane（需要成交量）
-chart.add_cci(20)
-chart.add_williams_r(14)
-chart.add_mfi(14)
-chart.add_roc(12)
-chart.add_keltner(20, 2.0)               # 叠加 -> (upper, middle, lower)
-```
-
-原始值：`from pylightcharts import indicators; indicators.rsi(close, 14)`。
-RSI、OBV、CCI、%R、ROC、MFI 与 Bollinger 与 TA-Lib 达到浮点精度一致；ATR 与 ADX
-分别在约 1e-4 与约 0.1 内一致（Wilder 累积的舍入）。
-
-#### 指标跟随数据
-
-每个指标都会自动重算：`chart.set()` 时全量重发，`chart.update(bar)` 时单点更新
-（从预热窗口重算，使递归指标与全量运行的数值完全一致）。`add_computed_series(compute, name, ...)`
-可以加你自己的指标。
-
-#### 批量 tick
-
-每次桥调用都是一次 webview 往返，所以把连续调用包进 `chart.batch()`：
-
-```python
-with chart.batch():
-    for tick in ticks:
-        chart.update(tick)      # 作为一个脚本一次性下发
-```
-
-#### 合并（超大数据）
-
-合并（conflation）是普通序列选项，桥已经暴露：
-
-```python
-chart.apply_options(enable_conflation=True, precompute_conflation_on_init=True)
-series.apply_options(enable_conflation=True)
-```
-
-### 自定义序列（声明式渲染）
-
-自定义序列最难的是 `draw()` —— 每帧同步执行，Python 无法参与。所以协议把工作拆开：
-**Python 每次数据更新算一次形状，一个通用 JS 渲染器每帧把它们画出来。**
-
-```python
-from pylightcharts import shapes
-
-series = chart.add_custom_series('range bars', pane_index='new')
-series.set(df, shapes=lambda row: shapes.range_bar(row['low'], row['high']))
-```
-
-形状构造器：`rect` `band` `line` `circle` `marker` `text` `polyline`，以及预设
-`range_bar` `box_plot` `error_bar` `stem`。
-
-`shapes.stem(price, baseline=0.0, style='dashed', cap=False)` 从 `baseline` 到 `price`
-画一根竖棒 —— 用来展示逐笔盈亏、相对均值的偏离，或挂在公共轴上的量价分布很方便：
-
-```python
-series.set(df, shapes=lambda row: shapes.stem(row['pnl'], color=row['color'],
-                                              cap=True))
-```
-竖向锚点是价格，水平偏移以 bar 为单位（`-0.4..0.4` 跨一根 bar）—— 除了
-`shapes.marker`，它的 `offset`/`size` 是**像素**（缩放不变的图形；`marker=` 接受
-minibt 的 `Markers` 名：`triangle` `inverted_triangle` `arrow_up` `arrow_down` `circle`
-`circle_cross` `circle_dot` `circle_x` `circle_y` `square` `dot` `dash` `cross`
-`asterisk` `triangle_dot`）。
-
-```python
-shapes.box_plot(low, q1, median, q3, high)
-shapes.polyline([(0.0, 1.0), (0.4, 2.0)], fill_color='rgba(0,0,0,0.2)')
-shapes.text(price, 'label\nsecond line',   # 多行文本（同 bokeh LabelSet）
-            offset_x=6, font_weight='bold',              # 像素偏移 / 粗体
-            background_color='#222', padding=4)         # 文本底色 + 内边距
-```
-
-每条数据项可以带 `value`、`low`、`high`（autoscale + 最后值）、`color` 与 `shapes`。
-
-### v5 插件（标记 / 涨跌标记 / 水印）
-
-v5 把标记与水印改成了 *primitive*；每个都有完整的 Python 封装：
-
-```python
-m = series.markers_plugin()          # SeriesMarkersPlugin (ISeriesMarkersPluginApi)
-m.markers(); m.apply_options(z_index=1); m.detach(); m.get_series()
-
-up = series.up_down_markers_plugin(positive_color='#26a69a')
-up.set_data(df); up.update(point); up.markers(); up.set_markers([...])
-up.clear_markers(); up.apply_options(negative_color='#ef5350'); up.detach()
-
-text = chart.text_watermark_plugin('pylightcharts', 48, 'rgba(180,180,220,0.4)')
-text.apply_options(horz_align='left'); text.get_pane(); text.detach()
-
-img = chart.image_watermark_plugin('logo.png', max_width=120)
-```
-
-### 函数型选项（格式化器与 provider）
-
-回调在渲染循环里同步执行，所以注册一小段 JS 函数体，注入到任意选项路径：
-
-```python
-chart.register_js_callback('vol', ['price'], "return (price/1e6).toFixed(1)+'M'")
-chart.set_tick_mark_formatter('vol')            # timeScale.tickMarkFormatter
-
-series.set_price_format_formatter('vol')        # 合并安全的 priceFormat.formatter
-series.set_autoscale_info_provider('vol')       # series.autoscaleInfoProvider
-
-chart.set_option_callback(f'{chart.id}.chart', 'applyOptions',
-                          'localization.priceFormatter', 'vol')
-chart.set_price_formatter_callback('vol'); chart.set_time_formatter_callback('vol')
-```
-
-### 声明式 primitive
-
-```python
-chart.register_js_callback(
-    'draw', ['target', 'pc', 'view', 'prim'],
-    "const y = prim.series.priceToCoordinate(100); /* 用 target.useBitmapCoordinateSpace 绘制 */")
-prim = chart.create_series_primitive({
-    'paneViews': [{'draw': 'draw', 'zOrder': 'top'}],
-    'priceAxisViews': [{'coordinate': 'coord', 'text': 'label'}],
-    'hitTest': 'hit', 'autoscaleInfo': 'scale',
-})
-prim.attach_to(series)
-
-pane_prim = chart.create_pane_primitive({'paneViews': [{'draw': 'draw'}]})
-pane_prim.attach_to(chart, 0)
-```
-
-### 自定义水平轴
-
-```python
-class MonthChart(Chart):
-    _horz_scale_name = 'month'
-    _horz_scale = {
-        'formatTickmark': (['tickMark', 'loc'], "return 'M' + tickMark"),
-        'formatHorzItem': (['item'], "return 'M' + item"),
-    }
-```
-
-### 常量与仿真校验
-
-```python
-from pylightcharts.constants import LineStyle, PriceScaleMode, CrosshairMode, verify
-chart.apply_options(crosshair={'mode': CrosshairMode.Magnet})
-chart.price_scale(mode=PriceScaleMode.Logarithmic)
-series.apply_options(line_style=LineStyle.Dashed)
-verify(chart)          # [] 表示 Python 常量与内嵌引擎一致
-```
-
-### 价格线、数据读取、事件
-
-```python
-line = series.create_price_line(105.0, color='#00e676', title='entry')
-line.apply_options(line_visible=False)
-line.remove()
-
-series.price_to_coordinate(105)        # <-> series.coordinate_to_price(y)
-series.data_by_index(10)               # 单根 bar
-series.data_points()                   # 图表持有的全部数据
-series.pop(2); series.last_value_data(); series.bars_in_logical_range(0, 50)
-series.series_type(); series.get_pane_index()
-series.move_to_pane(2); series.series_order(); series.set_series_order(3)
-
-chart.scroll_to_real_time(); chart.scroll_to_position(3, animated=False)
-chart.reset_time_scale(); chart.set_visible_logical_range(0, 60)
-chart.get_visible_range(); chart.get_visible_logical_range()
-chart.time_to_coordinate(t); chart.coordinate_to_time(x)
-chart.logical_to_coordinate(l); chart.coordinate_to_logical(x)
-chart.pane_height(0); chart.set_pane_height(300, 0)
-chart.pane_stretch_factor(0); chart.pane_size(); chart.pane_series_count(0)
-chart.version(); chart.auto_size_active(); chart.remove()
-chart.set_crosshair_position(100.0, some_time); chart.clear_crosshair_position()
-
-chart.get_price_scale('right').get_visible_range()
-chart.get_price_scale('right').set_auto_scale(False)
-chart.pane_price_scale(0, 'left')
-
-chart.events.crosshair_move += handler      # handler(chart, time, price)
-chart.events.dblclick += handler
-chart.events.click.unsubscribe()
-```
-
-### 多图同步
-
-```python
-price = Chart(); volume = Chart()
-price.sync(volume)                       # volume 跟随 price 平移/缩放
-price.sync(volume, crosshairs_only=True)
-```
-
-### 原生 pane（lightweight-charts v5）
-
-```python
-chart.add_pane()
-chart.create_area(name='close', pane_index=1)
-chart.add_series('Line', 'ma20', pane_index=1, color='#0ff')
-chart.set_pane_stretch(1, 1.5)
-chart.pane_count()
-```
-
-`pane_index='new'` 会新建一个 pane；传入超过当前 pane 数的索引会自动补齐中间的 pane。
-
-### 画线工具
-
-趋势线 / 水平线 / 垂直线 / 射线 / 箱体，以及：
-
-```python
-chart.fibonacci(t1, p1, t2, p2, levels=(0, 0.382, 0.5, 0.618, 1))
-chart.measure(t1, p1, t2, p2)                       # 价格 %、bar 数
-chart.parallel_channel(t1, p1, t2, p2, offset=5)    # 第二条线距 5 个价格单位
-chart.position(t1, entry, t2, target, risk_ratio=1.5)   # 盈利 + 止损区间
-chart.long_position(t1, entry, t2, target)          # 别名
-chart.short_position(t1, entry, t2, target)
-
-chart.andrews_pitchfork(t1, p1, t2, p2, t3, p3)     # 3 点
-chart.triangle(t1, p1, t2, p2, t3, p3)              # 3 点
-chart.fibonacci_extension(t1, p1, t2, p2, t3, p3)   # 脉冲 + 回撤
-chart.gann_fan(t1, p1, t2, p2)                      # 1x1 加更陡/更缓的射线
-```
-
-开 `toolbox=True` 时这些也能交互式使用（Alt+F / M / C / P / A / G / X / N）。
-
-### 数值轴与格式化器
-
-```python
-from pylightcharts import YieldCurveChart, OptionsChart
-
-curve = YieldCurveChart()                 # x 轴 = 期限（月）
-series = curve.add_series('Line', 'rate')
-series.set(pd.DataFrame({'time': [1, 3, 12], 'rate': [4.2, 4.0, 3.6]}))
-
-surface = OptionsChart()                  # x 轴 = 行权价
-
-chart.set_price_formatter(decimals=2, thousands=True, prefix='$')
-chart.set_time_formatter('YYYY-MM-DD HH:mm')
-chart.register_js_formatter('eur', "value => '\u20ac' + value.toFixed(2)")
-chart.set_price_formatter(name='eur')
-```
-
-### 大数据
-
-2000 行以上的 DataFrame 会以 base64 的列主序 Float64 buffer 传输，并在浏览器里
-重建（`Lib.decodeData`），而不是作为 JavaScript 源码下发。实测 10 万根 bar：
-**1.56s -> 0.54s（约 3 倍）**；50 万根：**8.9s -> 3.2s**。用
-`pylightcharts.util.BINARY_DATA_THRESHOLD` 调整阈值。
-
-### 无头 / 服务端渲染
-
-```python
-from pylightcharts.headless import HeadlessChart
-
-chart = HeadlessChart(width=1200, height=700)
-chart.set(df)
-chart.add_sma('close', 20)
-chart.add_rsi(14)
-chart.render('report.png')        # PNG 字节，无需窗口
-chart.to_html()                   # 或拿到独立 HTML
-```
-
-装了 Playwright 就用它，否则用本地 Chrome/Edge 的无头模式
-（`PYLIGHTCHARTS_CHROME` 可覆盖浏览器路径）。
-
-
-## pylightcharts 扩展
-
-这些是 pylightcharts 在上游 Lightweight Charts / lightweight-charts-python 之外**新增**的 API。
-这里简单列出，详细文档在 `docs/` 下。
-
-| API | 作用 |
+| 路径 | 状态 |
 |---|---|
-| 每个序列工厂与指标上的 `legend_toggle=` / `legend=` | 是否画图例行、及其眼睛图标，或两者都不画 |
-| `chart.horizontal_span(low, high, color=, opacity=, filled=, pane_index=)` | 价格色带（支撑/阻力）；`pane_index=` 可放到副图 |
-| `chart.fill_between(upper, lower, color=, opacity=)` / `upper.fill_between(lower)` | 在两条线之间填色（通道带） |
-| `horizontal_span` / `fill_between` / `vertical_span` 的 `opacity=` | 任意颜色格式的填充透明度，描边保持清晰 |
-| `chart.pane_separator(color=, hover_color=, enable_resize=)` | 重新着色 / 隐藏 pane 之间 1px 的分隔条 |
-| `chart.pane_height()` / `set_pane_height(px, i)`（封装 `IPaneApi`） | 读取 / 设置 pane 的绝对高度 |
-| `chart.mark_swings(...)` + `indicators.swing_points` | `length` 根分形摆动高低点，并把价格作为标记文字（Lightweight Charts 本身只画标记） |
-| `chart.add_zigzag(threshold=)` + `indicators.zigzag` | 波段线：最小回撤百分比之后的交替枢轴，画成折线并像指标一样保持同步（`include_unconfirmed` 显示未确认段；`inverted=` 用于价格倒挂） |
-| `BrowserChart` + `to_html()` / `save_html()` / `open_in_browser()` | 一个自包含 HTML 页（引擎 + 桥 + 样式全内联）—— `BrowserChart(...).show()` 写出并打开：无服务器、无 Node、无额外依赖的浏览器视图 |
-| `BrowserChart(live=True)` + `LiveServer` | 浏览器标签页里的实时图表：标准库 HTTP + SSE 流（长轮询兜底，可选 `token=` 供局域网/手机查看）把每次 `set`/`update`/`apply_options` 推到页面，widget 回调再回传给 Python —— 依旧零依赖、不落盘 |
-| `color_by(...)` / `series.color_by(...)` / `chart.color_by(...)` | 逐点 / 条件着色：填充引擎的 `color` / `wickColor` / `borderColor` 键，适用于任意序列（含指标线）与主图蜡烛（`docs/guide/charts.md#conditional-colours`） |
-| `Chart(..., keyboard=True, keyboard_step=0.1)` + 方向键 | 内置导航：方向键平移可见窗口 / 缩放（最新 bar 在屏上后再缩小时右边缘保持固定），`Shift` 大步、`Ctrl`+方向键与 `PageUp/Down` 整页、`Home`/`End`、`Ctrl+0` 适配；用户 `hotkey()` 优先，输入文本时忽略 |
-| `chart.win.page_topbar()` | 横跨窗口、始终在每张图上方的顶栏（`chart.topbar` 在单张图内、会随图缩小） |
-| `chart.win.layout`（`Layout`） | 用图表铺满窗口：`vertical()` / `horizontal()` / `arrange(kind, count)` / `single()`，默认相互独立（`sync=True` 联动平移/缩放/十字线，`sync='crosshair'` 只联动十字线），还有 `on_create=` 给新图喂数据；图之间有可拖的分隔条（`divider_size=` / `set_divider(...)`） |
-| `Layout.arrange_tiles(tiles, dividers=True)` + `Lib.clearLayoutTiles` | **2D 瓦片布局**（TradingView 风格"上 1 下 2"）：`tiles` 是 `(宽, 高)` 分数的有序列表 —— `[(1.0, 0.5), (0.5, 0.5), (0.5, 0.5)]`。单行/单列与行流（2D）布局都带**可拖分隔条**（行间、行内列间）；切回浮动布局（`arrange()` / `single()`）会发 `clearLayoutTiles` 恢复正常浮动几何（`examples/11_api_tour/24_layouts_and_legend_settings.py`） |
-| `series.enable_legend_settings(callback)` | 给序列图例行加一个**设置（齿轮）按钮**；点击回调 `callback(series, x, y)`（webview 内的点击位置，方便在齿轮旁弹出设置卡）。把"监听图例上每次鼠标移动"换成一次点击往返 |
-| `series.pin_legend_row(True)` | 让某序列的图例行**始终显示**（默认只有十字线在该 bar 上时才出现），使指标名 + 眼睛 + 齿轮常驻屏幕 |
-| `series.enable_legend_menu(config, callback)` | `enable_legend_settings` 的**无 Qt** 版本：齿轮按钮打开页面自带的 JS 菜单（`参数` / `线型` / `线宽` / `线颜色` / `其它设置`），每次改动回调 `callback(series, kind, payload)` —— minibt / btplot 这类没有 Qt 的宿主也能拿到同一套设置面板 |
-| `series.remove_legend_row()` | 直接摘掉某序列的图例行（幂等）—— `legend=False` 内部就是调它（JS 侧现在**每条序列都会建行**，空名字不再能“跳过”） |
-| `chart.enable_legend_collapse()` | TradingView 风格的指标行折叠按钮（`∧` / `∨ N`），没有指标行时自动隐藏；画在 JS 图例里，Qt / 浏览器宿主都生效 |
-| `chart.horizontal_line(..., text=, label_visible=, label_background_color=, label_text_color=, label_font=)` | 把标签画在 **pane 内**（钉在可视范围左沿）；`axis_label_visible=False` 现在也真的不再让隐藏徽标撑宽价格轴 |
-| `series.remove_markers(ids)` + `marker(..., size=)` | 一次性删除多个标记（只重绘一次），并把 v5 的 `size` 透传下去 |
-| `series.skip_gap_segments()` / `prefer_single_gap()` / `repaint_gaps()` | 调 NaN 断点渲染：隐藏的 `fill_between` 承载体不再拆分、实时指标线固定走单序列透明缺口、改色后重发一次让逐点颜色跟上 |
-| `series.set_line_width` / `set_line_color` / `set_line_style` / `set_price_visible` / `is_visible` | 指标线的运行时样式/可见性助手：线宽、颜色、虚线样式（`solid` / `dashed` / …）、价格线 / 价格标签标志（LWC `priceLineVisible` / `lastValueVisible`）以及 Python 侧最后设置的可见性 |
-| `chart.remove()` | 销毁图表时也移除它的 `.handler` DOM wrapper（`Handler.destroy`）；以前只销毁引擎，残留的盒子保持旧尺寸/位置，会盖住之后创建的图表 |
-| `series.delete()` + `chart.remove_pane(index)` | 删除一个序列，若它是所在 pane 的最后一个则连 pane 一起删：图例行（标签 + 眼睛）消失，后面的 pane（及其 `series.pane_index`）上移 —— 于是指标副图能在运行时切换（`examples/11_api_tour/19_indicator_panes.py`） |
-| `chart.win.theme('light'\|'dark')` + `pylightcharts.themes` | 一次调用切换整站主题：根 CSS 变量（顶栏、图例、菜单）、图例文字色与眼睛图标，以及每张图的背景 / 网格 / 十字线 / 蜡烛 / 成交量 / 分隔条 / 坐标轴色 —— 之后创建的图继承它，已存在的表格也会重染，任何单个 setter 仍可覆盖它（`docs/guide/options.md#themes-whole-ui-light-dark`） |
-| `chart.infinite_history(loader, page=, threshold=)` + `pylightcharts.history` | 官方无限历史 demo：图表自身的 `events.range_change`（`barsInLogicalRange().barsBefore`）向 `loader(count[, before])` 要更早的 bar，前插后视口保持不动 —— 指标（主图与副图）跟着延长，成交量重发，画线保留（`docs/guide/infinite-history.md`） |
-| `chart.add_symbol(name, data, kind=, scale=, margins=, ...)` + `chart.scale_margins(right=, left=)` | 官方教程的双价格轴（主蜡烛留在右轴）：把第二个标的以 蜡烛 / 柱 / 线 / 面 / baseline / 直方图 叠加在左轴（或用 margins 上下分割叠放），标的名显示在价格线标签上（`docs/guide/two-price-scales.md`） |
-| `series.tracking_tooltip(...)` / `series.magnifier_tooltip(...)`（主序列还可用 `chart.`）| 官方教程的两种十字线 tooltip 一次搞定 —— 跟随光标的盒子（靠边时翻转）或钉在 pane 顶部的半透明带；`title=` / `fields='auto'`（OHLC）/ `field_labels=` / `decimals=` / `time_format=` / `color_by_candle=` / 尺寸与配色选项，`hide()`/`show()`/`set_mode()`/`remove()`；背景/文字跟随主题 CSS 变量，标题与边框用序列色（`docs/guide/tooltips.md`） |
-| `Table.set_colors(background_color=, border_color=, text_color=, section_color=)` | 表格建好后重新着色（构造函数把颜色烤进 DOM，所以 `Window.theme` 用它来重染已有表格） |
-| `Table.set_position(position='top-right', margin_x=, margin_y=)` | 把浮动表格锚到四个角中的任意一个，并可离最近两条边留出像素间距 —— `create_table(...)` / `chart.create_table(...)` 接受同样的两个参数（`docs/guide/table.md`） |
-| `Chart(..., attribution_logo=True)` | 每窗口的 TradingView logo（默认关） |
-| `pylightcharts.compat.install_alias()` | 让 `lightweight_charts` 代码原样运行 |
-| `chart.register_js_callback` + `create_series_primitive` / `create_pane_primitive` | 从 Python 写声明式 v5 primitive |
-| `chart.set_price_formatter` / `set_time_formatter` | 声明式刻度格式化器（`Lib.resolveFormatter`） |
-| `add_custom_series(spec={...})` + `view.visibleBars()` / `scope.mediaSize.width` —— **成交量分布图（Volume Profile）配方** | 用声明式自定义序列画**横向成交量分布**：0 刻度**固定在可视范围最右端**（`scope.mediaSize.width`，与主图成交量柱的最右边缘对齐），数值跟随十字线（按 `bar.x` 挑最近那根），并用 `series.applyOptions({})` 强制重绘 —— 实测十字线移动**不会**自己重新调用 `rendererDraw`。可叠加在主图（价格档中心）或单独副图（档位序号分层直方图）—— `examples/11_api_tour/26_volume_profile.py`（静态）与 `27_volume_profile_live.py`（实时，且遵循*实时更新优先于鼠标跟随*） |
+| Windows x64 桌面安装包 | 可用（**未签名**，SmartScreen 可能提示） |
+| `pip install minibt` + `minibt desk` | Windows 可用；macOS / Linux 的 Qt 窗口取决于 Qt / WebEngine 环境 |
+| 浏览器壳 / 无头服务 | `minibt desk --browser`、`python -m minibt.desk.headless` |
+| Docker / 自托管 | 本地 `Dockerfile` / `docker-compose.yml` 可用（镜像发布尚未进行） |
+| 浏览器 Playground | 本地静态原型（`docs/en/playground/index.html`），托管版本尚未发布 |
+| 英文界面 | Beta：`Settings → language`（设置里的界面语言）；源语言仍以中文优先 |
 
-逐点 / 条件着色（按任意条件给 bar、蜡烛或直方图值上色）是 Lightweight Charts 的功能，
-由数据驱动 —— 见
-[Charts and data](https://github.com/MiniBtMaster/pylightcharts/blob/main/docs/guide/charts.md#conditional-colours)。
+> 详细平台矩阵与已知限制见 [`docs/en/global-preview.md`](docs/en/global-preview.md)。
+> 开发与本地检查：`python minibt/scripts/check_all.py`、`pytest -q`；完整打包与发布流程见 [`RELEASING.md`](RELEASING.md) 与 [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md)。
+
+## 数据从哪里来
+
+minibt desk **不自带第三方行情数据**。数据来自你本机配置的行情源、网关与本地文件，抓取到的数据保存在本机，之后的读取优先走本地缓存。
+
+- **国内期货：** 天勤 TQSDK（快期模拟 / 实盘）、CTP / XTP 期货柜台；需要天勤账号或券商 / 仿真柜台与对应运行时。
+- **股票：** 富途 OpenAPI（本机 FutuOpenD，默认 `127.0.0.1:11111`），支持港股 / 美股等富途覆盖的市场。
+- **加密货币：** Binance、Bybit、OKX 的公开行情接口（当前只读行情）。
+- **全球与实时行情：** Yahoo 延迟行情（全球指数 / 外汇 / 商品 / 美债收益率 / 加密）、Swissquote 实时外汇 / 贵金属、MetaTrader 5、Interactive Brokers（按本机已配置的网关 / 终端能力）。
+- **本地与离线：** CSV、Parquet、通达信本地数据（`.day` / `.lc5` / `.lc1`）与行情录制；示例 CSV 全部为合成数据。
+
+每个上游都有自己的使用条款。连接、存储、导出或再分发任何数据前，请先确认你有相应权利。数据源合规清单与注意事项见 [`DATA_SOURCES.md`](DATA_SOURCES.md)。
+
+## 已知边界
+
+- Python **3.12 / 3.13** 发布 wheel；3.14 代码已适配，但上游依赖的 cp314 轮子尚未齐备。
+- 桌面安装包目前仅 **Windows x64** 且**未签名**；离线验证不连接真实券商 / 交易所，实盘交易需要你在自己的环境里按提示确认和测试。
+- 内置示例数据是合成数据，不是真实行情；浏览器 Playground 与示例报告是本地静态原型。桌面端图表页与策略实验室已支持导出**自包含静态 HTML 分享报告**，但托管发布尚未实现（hosted report publishing is not implemented）。
+- 英文 UI 为 Beta（`Settings → language`），源字符串仍以中文为主；演示视频 / 5 分钟教程的分镜与字幕草稿在本地的 [`docs/en/demo-60s.md`](docs/en/demo-60s.md) 等文档里，最终录屏、配音与上传是手动步骤。
+- 回测是历史模拟，**不保证未来收益**；本项目不是投资建议。交易默认使用模拟账户，实盘下单需要显式确认。
+- 第三方策略、脚本、插件以你的用户权限运行，执行前请自行审查代码。
+
+## 路线图
+
+交易与实盘执行扩展 · 社区插件与模板生态 · 托管分享报告 / 在线 Playground · 已签名安装包与更多平台验证。
+
+## 支持项目
+
+如果 minibt desk 对你有帮助，欢迎：
+
+- 点一个 Star，让更多人找到这个本地量化工作台；
+- 在 [GitHub Issues](https://github.com/MiniBtMaster/minibt/issues) 报告问题或提出需求（欢迎中英文）；
+- 通过 [`CONTRIBUTING.md`](CONTRIBUTING.md) / [`contrib/README.md`](contrib/README.md) 提交数据源、指标、策略或文档贡献；
+- 参与 [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) 与 [`contrib/REVIEW_CHECKLIST.md`](contrib/REVIEW_CHECKLIST.md) 的社区评审。
+
+## 许可证与致谢
+
+minibt / minibt desk 采用 [Apache-2.0](LICENSE) 许可证。它建立在许多开源项目之上，包括 TradingView Lightweight Charts™（Apache-2.0）、pylightcharts 与 lightweight-charts-python（MIT）；完整署名与历史 MIT 许可声明见 [NOTICE](NOTICE)。
+
+minibt desk 不是投资建议。

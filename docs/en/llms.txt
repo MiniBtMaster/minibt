@@ -1,0 +1,49 @@
+# minibt desk
+> Local-first quant workbench for crypto, futures and stocks: charts, backtests, strategy lab and an auditable AI agent in one app. Data, strategies and layouts stay on your machine.
+
+## What it is
+- Desktop workbench (Qt) and browser/headless HTTP shell.
+- Python backtesting library behind the desk.
+- Apache-2.0 licensed core; inspectable, scriptable, extensible.
+
+## Install / run
+- `pip install minibt`
+- `minibt desk --offline`  (desktop Qt window, no market-data account)
+- `minibt desk --offline --browser`  (browser shell)
+- `python -m minibt.desk.headless --port 8765 --offline --no-trading`
+- Docker files: `Dockerfile`, `docker-compose.yml`, guide `docs/en/quickstart-docker.md`
+
+## Core capabilities
+- TradingView-style charts: indicators, drawings, volume profile, replay, multi-layout, alerts.
+- Strategy backtests, parameter optimization, strategy lab, factor evaluation, DSR/PBO/WF tooling.
+- PI assistant + stdio MCP server + CLI + VS Code extension (`minibt-charts`).
+- Local CSV/Parquet, Tongdaxin local data, synthetic bundled samples.
+- Optional market adapters: TQSDK (China futures), CTP/XTP, Futu OpenD (stocks), Binance/Bybit/OKX (crypto).
+
+## MCP / Agent
+- Config: `python -m minibt.desk.mcp --config`
+- Embedded server: `python -m minibt.desk.mcp --embedded`
+- Tools: explicit `desk_*` tools; see `docs/en/quickstart-mcp.md`.
+- Security: keep bound to `127.0.0.1`; use API tokens for `/api/*`, `/ws`; live trading requires explicit confirmation.
+
+## Data & compliance
+- No third-party market data is bundled; bundled CSVs are synthetic samples (`data/test/NOTICE.md`).
+- Matrix: `DATA_SOURCES.md` (starting checklist, not legal advice).
+
+## Guides / links
+- English guides: `docs/en/README.md`, `docs/en/quickstart-backtest.md`, `docs/en/quickstart-csv.md`, `docs/en/quickstart-mcp.md`, `docs/en/quickstart-docker.md`, `docs/en/demo-60s.md`, `docs/en/tutorial-crypto.md`, `docs/en/tutorial-us-stocks.md`, `docs/en/tutorial-csv-desk.md`, `docs/en/plugin-templates.md`
+- Playground: `docs/en/playground/index.html`
+- Sample report: `docs/en/report-example.html`
+- Benchmark: `docs/en/benchmark.md`
+- Comparisons: `docs/en/compare/`
+- Global preview / limits: `docs/en/global-preview.md`
+- Manual tasks: `docs/MANUAL_TASKS.md`
+- Contribution templates: `docs/en/plugin-templates.md` (`contrib/templates/`)
+- Release checklist: `docs/RELEASE_CHECKLIST.md` (SBOM `scripts/sbom.py`, SHA256 `scripts/hash_release.py`)
+- License: Apache-2.0
+
+## Limits
+- Desktop installer: Windows x64, unsigned (SmartScreen may warn).
+- English UI: core editor is covered; other pages are being migrated (see `docs/en/global-preview.md`).
+- Hosted Playground/report and image publishing are not done yet.
+- Backtests are historical simulations, not financial advice.

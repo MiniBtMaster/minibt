@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="minibt desk logo v2">
+  <defs>
+    <linearGradient id="v2-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#05070d"/>
+      <stop offset="0.55" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#0e1a2a"/>
+    </linearGradient>
+    <linearGradient id="v2-line" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#2dd4bf"/>
+      <stop offset="0.48" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#c084fc"/>
+    </linearGradient>
+    <linearGradient id="v2-bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="1" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <linearGradient id="v2-bar2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a5b4fc"/>
+      <stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
+    <filter id="v2-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="10" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="128" fill="url(#v2-bg)"/>
+  <rect x="16.5" y="16.5" width="479" height="479" rx="127.5" fill="none" stroke="#38bdf8" stroke-opacity="0.22" stroke-width="3"/>
+  <!-- faint chart grid -->
+  <g stroke="#67e8f9" stroke-opacity="0.10" stroke-width="3">
+    <path d="M92 154 H420"/><path d="M92 246 H420"/><path d="M92 338 H420"/>
+    <path d="M156 114 V398"/><path d="M256 114 V398"/><path d="M356 114 V398"/>
+  </g>
+  <!-- smooth momentum curve -->
+  <path d="M88 374 C142 374 148 298 202 286 C254 274 264 322 316 264 C356 220 376 170 430 126"
+        fill="none" stroke="url(#v2-line)" stroke-width="30" stroke-linecap="round" opacity="0.18"/>
+  <path d="M88 374 C142 374 148 298 202 286 C254 274 264 322 316 264 C356 220 376 170 430 126"
+        fill="none" stroke="url(#v2-line)" stroke-width="17" stroke-linecap="round"/>
+  <circle cx="430" cy="126" r="14" fill="#f0f9ff" filter="url(#v2-glow)"/>
+  <!-- neon candles -->
+  <g stroke-width="9" stroke-linecap="round" opacity="0.85">
+    <line x1="132" y1="236" x2="132" y2="382" stroke="#2dd4bf"/>
+    <line x1="214" y1="168" x2="214" y2="344" stroke="#38bdf8"/>
+    <line x1="296" y1="218" x2="296" y2="372" stroke="#2dd4bf"/>
+    <line x1="378" y1="112" x2="378" y2="286" stroke="#c084fc"/>
+  </g>
+  <g filter="url(#v2-glow)">
+    <rect x="104" y="254" width="56" height="106" rx="14" fill="url(#v2-bar)"/>
+    <rect x="186" y="190" width="56" height="130" rx="14" fill="url(#v2-bar)"/>
+    <rect x="268" y="244" width="56" height="104" rx="14" fill="url(#v2-bar)"/>
+    <rect x="350" y="136" width="56" height="124" rx="14" fill="url(#v2-bar2)"/>
+  </g>
+  <g stroke="#ffffff" stroke-opacity="0.30" stroke-width="4" stroke-linecap="round">
+    <path d="M116 268 V346"/><path d="M198 204 V306"/>
+    <path d="M280 258 V334"/><path d="M362 150 V246"/>
+  </g>
+</svg>

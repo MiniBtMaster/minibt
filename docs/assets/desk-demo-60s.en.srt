@@ -1,0 +1,29 @@
+1
+00:00:00,000 --> 00:00:08,000
+minibt desk: a local-first quant workbench.
+Start offline, with synthetic sample data and no broker account.
+
+2
+00:00:08,000 --> 00:00:22,000
+Open bundled synthetic sample data in one click.
+Charts, layouts and data stay on your machine.
+
+3
+00:00:22,000 --> 00:00:36,000
+Add indicators and drawings from the built-in toolbox.
+No scripting needed to inspect a setup.
+
+4
+00:00:36,000 --> 00:00:52,000
+Run a strategy backtest locally.
+Review metrics, equity curve, drawdown and every trade.
+
+5
+00:00:52,000 --> 00:01:04,000
+Export a self-contained HTML report.
+Share metrics, charts and context without uploading your data.
+
+6
+00:01:04,000 --> 00:01:15,000
+Ask the PI assistant to explain your results with auditable tools.
+Install with pip install minibt — docs and templates are on GitHub.

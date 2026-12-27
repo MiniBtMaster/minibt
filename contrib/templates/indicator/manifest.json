@@ -1,0 +1,13 @@
+{
+  "id": "indicator.template_sma",
+  "type": "indicator",
+  "version": "0.1.0",
+  "api_version": "1.0",
+  "entry": "sma:TemplateSma",
+  "permissions": [],
+  "capabilities": {
+    "overlap": true,
+    "params": ["length"],
+    "description": "Simple moving average indicator template"
+  }
+}

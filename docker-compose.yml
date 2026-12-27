@@ -1,0 +1,20 @@
+services:
+  minibt-desk:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: minibt-desk:local
+    container_name: minibt-desk
+    ports:
+      - "8765:8765"
+    environment:
+      MINIBT_DESK_OFFLINE: "1"
+      MINIBT_DESK_NO_WARMUP: "1"
+      # Optional: explicitly issue a read-only API token for /api/*
+      # MINIBT_DESK_TOKEN_NAME: "compose"
+    volumes:
+      - minibt-data:/data
+    restart: unless-stopped
+
+volumes:
+  minibt-data:

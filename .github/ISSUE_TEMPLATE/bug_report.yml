@@ -1,0 +1,70 @@
+name: Bug report
+description: Something broke or behaves differently than documented
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! English or Chinese is welcome.
+        Please do not paste credentials, private data paths or licensed market data.
+  - type: input
+    id: version
+    attributes:
+      label: minibt version
+      description: "Output of `python -c \"import minibt; print(minibt.__version__)\"`"
+      placeholder: "1.4.0"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS / Python version
+      placeholder: "Windows 11 x64 / Python 3.12.8"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - minibt desk (UI / charts / layout)
+        - Backtest / strategy engine
+        - Indicators
+        - Optimization / strategy lab
+        - AI agent / MCP / CLI
+        - Data source / adapter
+        - Editor / LSP
+        - Docs / install / packaging
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `minibt desk --offline`
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior / error output
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots / logs / extra context
+      description: Logs are printed to the terminal by default; `minibt desk --check --json` helps with connection issues.
+    validations:
+      required: false

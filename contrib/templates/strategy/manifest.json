@@ -1,0 +1,13 @@
+{
+  "id": "strategy.template_ma_cross",
+  "type": "strategy",
+  "version": "0.1.0",
+  "api_version": "1.0",
+  "entry": "ma_cross:TemplateMaCross",
+  "permissions": [],
+  "capabilities": {
+    "overlap": true,
+    "params": ["length1", "length2"],
+    "description": "Dual moving-average crossover strategy template"
+  }
+}

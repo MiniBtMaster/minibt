@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="minibt desk logo v4">
+  <defs>
+    <linearGradient id="v4-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0c1220"/>
+      <stop offset="0.52" stop-color="#121b2f"/>
+      <stop offset="1" stop-color="#1d1638"/>
+    </linearGradient>
+    <linearGradient id="v4-ribbon" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset="0.48" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#a78bfa"/>
+    </linearGradient>
+    <linearGradient id="v4-bar1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#0d9488"/>
+    </linearGradient>
+    <linearGradient id="v4-bar2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7dd3fc"/><stop offset="1" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="v4-bar3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c4b5fd"/><stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="124" fill="url(#v4-bg)"/>
+  <rect x="16.5" y="16.5" width="479" height="479" rx="123.5" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="3"/>
+  <!-- ladder bars -->
+  <rect x="96" y="306" width="64" height="92" rx="18" fill="url(#v4-bar1)" opacity="0.90"/>
+  <rect x="180" y="246" width="64" height="152" rx="18" fill="url(#v4-bar1)" opacity="0.94"/>
+  <rect x="264" y="196" width="64" height="202" rx="18" fill="url(#v4-bar2)" opacity="0.96"/>
+  <rect x="348" y="132" width="64" height="266" rx="18" fill="url(#v4-bar3)"/>
+  <!-- bold M/rising ribbon in front -->
+  <path d="M86 372 L170 246 L258 320 L424 108"
+        fill="none" stroke="#060b16" stroke-width="60" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+  <path d="M86 372 L170 246 L258 320 L424 108"
+        fill="none" stroke="url(#v4-ribbon)" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="424" cy="108" r="24" fill="#f8fafc"/>
+  <circle cx="424" cy="108" r="12" fill="#22d3ee"/>
+</svg>

@@ -158,7 +158,7 @@ def test_chart_page_applies_decimals_and_toggle():
     book = _read(DESK_TS / 'quote-panel.ts')
     # 二级报价点档位 → 只填价（买卖盘本身是市价调仓 ✓）
     assert 'onLevelClick' in book and 'setTicketPrice(price)' in page
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     assert '.desk-ticket-side' in css      # 买卖盘三格样式 ✓
 
 

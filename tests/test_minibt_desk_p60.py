@@ -1,5 +1,6 @@
 """P60：首次加载 K 线 / 原生选目录 / 日志 / 面板高度+最大化 / 合并按钮 / 回放 ✓"""
 import pathlib
+from desk_source import legacy_app_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DESK_TS = ROOT / 'jslib' / 'src' / 'desk'
@@ -25,7 +26,7 @@ def test_first_load_fits_after_resize():
 
 # ------------------------------------------------------- ② 系统目录对话框
 def test_native_folder_dialog_preferred():
-    app = _read('minibt/desk/app.py')
+    app = legacy_app_source()
     body = app.split('def _on_explorer_pick', 1)[1][:1400]
     # P78：统一走 `choose_directory`（Qt 原生 → tkinter 兜底 ✓）
     assert "self.choose_directory('选择要打开的文件夹')" in body
@@ -39,7 +40,7 @@ def test_native_folder_dialog_preferred():
 
 # ------------------------------------------------------- ③ 失败写运行日志
 def test_add_indicator_and_dir_failures_are_logged():
-    app = _read('minibt/desk/app.py')
+    app = legacy_app_source()
     for key in ("self.push_log(f'导入目录失败：", 'self.push_log(message, \'error\')',
                 '不在「我的脚本」里', '扫到 '):
         assert key in app, key
@@ -63,8 +64,11 @@ def test_dock_height_one_third_and_maximize():
 # ------------------------------------------------------- ⑤ 合并按钮
 def test_merge_editor_and_trade_buttons():
     page = (DESK_TS / 'chart-page.ts').read_text(encoding='utf-8')
-    assert "'交易/编辑器'" in page
-    assert "const editorButton = tradeButton;" in page
+    bar = (DESK_TS / 'chart-bottom-bar.ts').read_text(encoding='utf-8')
+    # 编辑器 / 交易合并成一个按钮（交易 / 编辑器），现在位于图表底栏「全部」右边 ✓
+    assert "'交易 / 编辑器" in bar
+    assert 'desk-dock-btn' in bar
+    assert "const editorButton = tradeButton;" not in page
     assert "const tradeButton = this._toolButton(\n            '编辑器'" not in page
 
 

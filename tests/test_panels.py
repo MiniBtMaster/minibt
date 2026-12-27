@@ -351,7 +351,6 @@ def test_screener_bind_filter_bar_round_trip():
 
 def test_filterbar_decodes_callback():
     import base64
-    import json
     window = FakeWindow()
     seen = []
     bar = FilterBar(window, on_change=seen.append)

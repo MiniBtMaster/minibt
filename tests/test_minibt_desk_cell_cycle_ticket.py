@@ -47,7 +47,8 @@ def test_cell_kline_patch_carries_cycle():
     # ★ 2026-11-26：还要带 `page`（否则同合约的单格第二页会把别格的线画进来 ✗）
     assert "page=f'chart:{tab}'" in chart
     # `_push_cell_bars` 仍在 app.py：每格 K 线也带自己的周期
-    app = _read('minibt', 'desk', 'app.py')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     cells = app.split('def _push_cell_bars(', 1)[1].split(
         'def _replay_indicator_items', 1)[0]
     # ★ 2026-11-20：格 2..N 的 K 线补丁改成"先合并 page 再 push"，

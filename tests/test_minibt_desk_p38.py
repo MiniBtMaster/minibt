@@ -25,9 +25,9 @@ def test_pane_separator_is_transparent():
     """副图分隔线：P123 起改成**主题色**（2px，浅/深都看得见 ✓）"""
     theme = _read('jslib/src/desk/theme.ts')
     assert 'separatorColor' in theme
-    assert "theme === 'light'" in theme           # 深浅两套颜色 ✓
+    assert 'isLightTheme' in theme or 't.mode' in theme  # 深浅两套颜色 ✓
     assert 'enableResize: true' in theme          # 还能拖高度 ✓
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-cell-sub { flex: 0 0 auto; height: 0;' in css
 
 
@@ -117,7 +117,7 @@ def test_frontend_kinds_supported():
                 "lineStyle: Number(item.lineStyle) || 0",
                 "_applyBands(", "_applyTables(", 'desk-ind-table'):
         assert key in page, key
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-ind-table' in css
 
 

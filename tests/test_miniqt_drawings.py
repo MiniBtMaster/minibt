@@ -12,6 +12,13 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
+# ★ miniqt 整包已移除（看盘窗口改成 minibt.desk 前端）→ 目标模块不存在，
+#   整文件 skip（保留内容，别再报红）✓
+if not (__import__('pathlib').Path(__file__).resolve().parents[1] / 'miniqt').is_dir():
+    pytest.skip('miniqt 已移除：被测源码不在仓库里', allow_module_level=True)
+
 from miniqt.app.common.chart_data import ChartDataManager, drawing_key
 
 

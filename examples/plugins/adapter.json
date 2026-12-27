@@ -1,0 +1,12 @@
+{
+  "id": "example.executor.paper",
+  "type": "executor",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "entry": "example_plugin:Adapter",
+  "permissions": ["network"],
+  "capabilities": {
+    "mode": "paper",
+    "supports_cancel": true
+  }
+}

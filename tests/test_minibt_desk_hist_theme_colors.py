@@ -38,7 +38,7 @@ def test_hist_theme_colors_covered_by_vitest():
 
 def test_draw_rail_hides_scrollbar_but_keeps_wheel():
     """滚动条隐藏（Chromium / Firefox），`overflow-y: auto` 保留滚轮 ✓"""
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     rail = css.split('.desk-draw-rail {', 1)[1].split('}', 1)[0]
     assert 'overflow-y: auto' in rail            # 还能滚 ✓
     assert 'scrollbar-width: none' in rail       # Firefox ✓

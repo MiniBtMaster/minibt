@@ -14,8 +14,8 @@ def test_explorer_blank_area_context_menu():
     # 空白处右键 → 新建文件 / 新建文件夹（点到行上仍然走那一行的菜单 ✓）
     assert "this.tree.addEventListener('contextmenu'" in panel
     assert "closest('.desk-editor-node')" in panel
-    assert "label: '新建文件…'" in panel
-    assert "label: '新建文件夹…'" in panel
+    assert "label: t('editor.new.file')" in panel
+    assert "label: t('editor.new.folder')" in panel
     assert 'private _newEntryAt(' in panel
 
 
@@ -147,7 +147,7 @@ def test_infinite_history_frontend_wiring():
     page = (DESK_TS / 'chart-page.ts').read_text(encoding='utf-8')
     assert 'subscribeVisibleLogicalRangeChange' in page
     assert 'private _maybeHistory(): void' in page
-    assert 'prependHistory(bars: ChartBar[], exhausted = false)' in page
+    assert 'prependHistory(bars: ChartBar[], exhausted = false' in page
     assert "onCommand?.('history_load'" in page
     assert 'historyGrace' in page            # 刚打开不补（用户还没翻 ✓）
     app = (DESK_TS / 'app.ts').read_text(encoding='utf-8')

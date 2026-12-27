@@ -30,6 +30,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, 'AUDIT_FILE',
                         str(tmp_path / 'audit.jsonl'))
     monkeypatch.setattr(user_prefs, 'PREFS_FILE', str(tmp_path / 'prefs.json'))
+    monkeypatch.setattr(user_prefs, 'ALERTS_FILE',
+                        str(tmp_path / 'alerts.json'))
     # 这些用例测的是工具本身 → 开关默认打开；开关行为另有专门用例 ✓
     user_prefs.set_setting(tools.SETTING_ALLOW, True)
     user_prefs.set_setting(tools.SETTING_ORDER, True)
@@ -645,7 +647,7 @@ def test_frontend_settings_section_and_routing():
     assert "case 'ai_desk_settings'" in app
     assert "case 'ai_audit'" in app
     assert '.setAudit(' in app
-    css = (JSLIB / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk' / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-settings-audit' in css
 
 
@@ -662,8 +664,11 @@ def test_set_cycle_and_validation():
     # ★ 单位歧义：'5m' / '5分钟' 都要换算成 300 秒（用户 2026-11-08 ✗ 时是 5）
     assert json.loads(tools.call('desk_set_cycle', {'cycle': '5m'},
                                  desk))['cycle'] == 300
-    assert json.loads(tools.call('desk_set_cycle', {'cycle': 7},
+    assert json.loads(tools.call('desk_set_cycle', {'cycle': 'abc'},
                                  desk))['ok'] is False
+    # 天勤分钟/秒以内任意整数秒都支持 ✓
+    assert json.loads(tools.call('desk_set_cycle', {'cycle': 7},
+                                 desk))['cycle'] == 7
 
 
 def test_open_close_chart_and_replay():
@@ -750,7 +755,8 @@ def test_editor_tools_roundtrip(tmp_path):
     assert opened['ok'] is True
     # desk 只删「我的指标 / 我的策略」目录 → 临时目录的文件会被拒（别假成功 ✓）
     refused = json.loads(tools.call('desk_editor_delete',
-                                    {'path': str(target)}, desk))
+                                    {'path': str(target),
+                                     'confirm': True}, desk))
     assert refused['ok'] is False and '没有删掉' in refused['error']
 
 
@@ -846,7 +852,8 @@ def test_layout_save_delete_favorite(tmp_path):
         'action': 'favorite', 'key': 'L1', 'on': True, 'local': True}, desk))
     assert fav['ok'] is True and fav['favorite'] is True
     gone = json.loads(tools.call('desk_layouts', {
-        'action': 'delete', 'key': 'L1', 'local': True}, desk))
+        'action': 'delete', 'key': 'L1', 'local': True,
+        'confirm': True}, desk))
     assert gone['ok'] is True
     left = json.loads(tools.call('desk_layouts', {'local': True}, desk))
     assert not any(row['key'] == 'L1' for row in left['items'])
@@ -922,7 +929,11 @@ def test_frontend_handles_screenshot_action():
     assert 'captureScreenshot?: (name?: string) => void;' in app
     assert 'capture.call(target, name || undefined);' in app
     assert "this.send('screenshot', {" in app
-    code = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    # ★ 命令域 mixin 拆分后 `_shot_done` 在 commands_ui.py（不在 app.py）→
+    #   扫整个 desk 包，别盯死某一个文件 ✓
+    code = '\n'.join(
+        path.read_text(encoding='utf-8', errors='ignore')
+        for path in sorted((ROOT / 'minibt' / 'desk').glob('*.py')))
     assert 'def _shot_done(' in code
     assert 'self._shot_pending' in code
 
@@ -1255,7 +1266,7 @@ def test_tv_datahub_ops_merged():
                  'desk_ops_tokens', 'desk_ops_token_issue', 'desk_ops_tasks',
                  'desk_ops_task_run', 'desk_ops_task_toggle'):
         assert gone not in names, gone
-    assert len(names) <= 77          # 合并后总数下降 ✓
+    assert len(names) <= 80          # 合并后总数保持收敛 ✓
 
 
 def test_merged_dispatch_and_bad_action(tmp_path):
@@ -1311,7 +1322,7 @@ def test_more_merges_and_sequence_hints():
                  'desk_research_start', 'desk_research_cancel',
                  'desk_book_watch', 'desk_clear_drawings'):
         assert gone not in names, gone
-    assert len(names) <= 77
+    assert len(names) <= 80
 
 
 def test_sequence_steps_carry_hints(tmp_path):

@@ -115,7 +115,7 @@ def test_topbar_toolbars_rail_book_block_native_menu():
     block = block.split('private _showEditorHelp', 1)[0]
     for selector in ('.desk-topbar', '.desk-chart-toolbar',
                      '.desk-draw-rail', '.desk-book',
-                     '.desk-strategy-lab'):
+                     '.desk-strategy-lab', '.desk-settings'):
         assert f"'{selector}'" in block, selector
     assert "document.addEventListener('contextmenu'" in block
     assert 'event.preventDefault()' in block

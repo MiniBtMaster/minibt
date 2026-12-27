@@ -107,7 +107,10 @@ def test_table_follows_mouse_on_every_cell():
     assert 'private _ensureCrosshair(cell = 0): void {' in page
     assert 'if (this.crosshairBoundCells[cell] === chart) return;' in page
     assert 'this.crosshairBoundCells[cell] = chart;' in page
-    assert 'this._syncTableMouse(stamp, cell);' in page
+    # ★ 时间轴压缩：本地页这里多了一层换算（`stamp` 是画布时间 → 真实时间）
+    assert ('this._syncTableMouse(stamp, cell);' in page
+            or 'this._syncTableMouse(this._toRealTime(cell, stamp), cell);'
+            in page)
     assert 'this._syncTableMouse(null, cell);' in page
     assert 'private _syncTableMouse(time: number | null, cell = 0): void {' in page
     assert 'private _syncTableIndex(index: number | null, force = false,' in page
@@ -181,9 +184,12 @@ def test_table_hover_idle_and_latest_bar_rules():
     2. 鼠标**停住不动**（无论十字线在哪）→ 2 秒后回实时；
     3. 鼠标在**最新那根** / 右侧空白 → 一直用**最新**数据。
     """
+    # ★ 常量搬到 chart-page-shared.ts（两页共用，各自 import ✓）
+    shared = (DESK_TS / 'chart-page-shared.ts').read_text(encoding='utf-8')
+    assert 'export const TABLE_HOVER_IDLE_MS = 2000;' in shared
     for name in ('chart-page.ts', 'local-chart-page.ts'):
         page = (DESK_TS / name).read_text(encoding='utf-8')
-        assert 'const TABLE_HOVER_IDLE_MS = 2000;' in page
+        assert 'TABLE_HOVER_IDLE_MS' in page
         assert 'private _markTableHover(cell: number): void {' in page
         idle = page.split('timers[cell] = window.setTimeout(', 1)[1][:400]
         assert 'this._syncTableIndex(null, true, cell);' in idle
@@ -203,7 +209,7 @@ def test_table_hover_idle_and_latest_bar_rules():
         assert 'this._markTableHover(cell);' in page
         # ★ 只有 VP（没有表格）也要起计时：十字线回调里单独起一次 ✓
         cross_body = page.split('subscribeCrosshairMove((param) => {', 1)[1]
-        cross_body = cross_body[:1600]
+        cross_body = cross_body[:2600]
         assert 'this._markTableHover(cell);' in cross_body
 
 
@@ -217,14 +223,15 @@ def test_hover_uses_nearest_row_and_keeps_follow():
     ② `VpOverlay._search()` 只认**精确命中**，找不到就 null → 回落最新。
     """
     vp = (DESK_TS / 'vp-overlay.ts').read_text(encoding='utf-8')
-    body = vp.split('private _search(', 1)[1][:1600]
+    body = vp.split('private _search(', 1)[1][:2600]
     assert 'let nearest = 0;' in body
     assert 'const distance = Math.abs(value - time);' in body
     assert 'return nearest;' in body
     assert 'if (time < first || time > last) return null;' in body
     for name in ('chart-page.ts', 'local-chart-page.ts'):
         page = (DESK_TS / name).read_text(encoding='utf-8')
-        cross = page.split('subscribeCrosshairMove((param) => {', 1)[1][:900]
+        # ★ 回调块里多了时间轴换算（画布 → 真实）→ 窗口放大 ✓
+        cross = page.split('subscribeCrosshairMove((param) => {', 1)[1][:2600]
         # 只有**没有 point**（离开绘图区）才回落最新 ✓；
         # `time` 不是数字（右侧空白）→ 也用**最新**数据（不是保留旧跟随）✓
         assert 'if (!param || !param.point)' in cross

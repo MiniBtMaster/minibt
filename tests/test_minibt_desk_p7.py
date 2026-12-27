@@ -17,14 +17,29 @@ def test_export_static_writes_embeddable_bundle(tmp_path):
     desk = Desk(offline=True, theme='light', title='我的终端')
     target = desk.export_static(str(tmp_path / 'static'))
     folder = pathlib.Path(target)
-    for name in ('desk.html', 'desk.js', 'desk.css', 'styles.css',
-                 'lightweight-charts.js', 'config.json'):
+    for name in ('desk.html', 'desk.js', 'desk.css', 'desk-pages.css',
+                 'styles.css', 'lightweight-charts.js', 'config.json'):
         assert (folder / name).is_file(), name
     config = json.loads((folder / 'config.json').read_text(encoding='utf-8'))
     assert config == {'transport': 'rest', 'theme': 'light',
                       'title': '我的终端'}
     html = (folder / 'desk.html').read_text(encoding='utf-8')
-    assert './desk.js' in html and './lightweight-charts.js' in html
+    assert './desk.js' in html
+    # LightweightCharts 改为打开图表页时按需加载（不再阻塞首屏）✓
+    assert './lightweight-charts.js' not in html
+    assert (folder / 'desk-chart-core.js').is_file()
+    assert (folder / 'desk-chart-dock.js').is_file()
+    assert (folder / 'desk-chart-book.js').is_file()
+    assert (folder / 'desk-chart-compare.js').is_file()
+    assert (folder / 'desk-chart-vp.js').is_file()
+    assert (folder / 'desk-chart-settings.js').is_file()
+    assert (folder / 'desk-chart-layout.js').is_file()
+    assert (folder / 'desk-chart-extras.js').is_file()
+    assert (folder / 'desk-editor-langs.js').is_file()
+    assert (folder / 'desk-editor-lsp.js').is_file()
+    assert (folder / 'desk-editor-merge.js').is_file()
+    assert (folder / 'desk-aux.js').is_file()
+    assert (folder / 'desk-overlays.js').is_file()
 
 
 def test_export_static_without_config(tmp_path):
@@ -57,7 +72,11 @@ def test_set_theme_command_persists_and_broadcasts(tmp_path):
 
 def test_p7_assets_and_sources():
     js_dir = REPO / 'pylightcharts' / 'js'
-    script = (js_dir / 'desk.js').read_text(encoding='utf-8', errors='ignore')
+    script = ''.join((js_dir / name).read_text(encoding='utf-8', errors='ignore')
+                     for name in ('desk.js', 'desk-chart-core.js',
+                                  'desk-chart-dock.js', 'desk-chart-book.js',
+                                  'desk-chart-compare.js',
+                                  'desk-chart.js', 'desk-local-chart.js'))
     css = (js_dir / 'desk.css').read_text(encoding='utf-8')
     # 主题 / 快捷键 / 上限 / 截图 / CSV 都进了产物 ✓
     lowered = script.lower()

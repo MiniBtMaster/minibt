@@ -70,7 +70,7 @@ def main() -> int:
     from PyQt6.QtWebEngineWidgets import QWebEngineView        # noqa: F401 - before QApplication
     from PyQt6.QtWidgets import QApplication
 
-    app = QApplication(sys.argv)
+    _app = QApplication(sys.argv)  # 必须保活 Qt 实例
 
     import minibt
     # miniqt's config loads 'app/config/config.json' with a relative path

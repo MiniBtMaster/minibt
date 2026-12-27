@@ -101,7 +101,6 @@ def main() -> int:
     chart.set(df)
 
     drawings = make_drawings(df)
-    results = {}
     failures = []
 
     def probe():

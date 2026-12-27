@@ -13,9 +13,10 @@ def _read(name):
 
 # ------------------------------------------------------------ 增量 update
 def test_set_bars_uses_series_update():
-    page = _read('jslib/src/desk/chart-page.ts')
-    for key in ('private _updateTail(', 'series.update(toCandle(bar) as never)',
-                'volume?.update?.(toVolume(bar) as never)',
+    page = (_read('jslib/src/desk/chart-page.ts')
+            + _read('jslib/src/desk/local-chart-page.ts'))
+    for key in ('private _updateTail(', 'series.update(toCandle(bar, when) as never)',
+                'volume?.update?.(toVolume(bar, when) as never)',
                 'if (!replace) {', 'mergeBars(this.bars, bars)'):
         assert key in page, key
 

@@ -226,7 +226,8 @@ def test_no_len_on_tick_objects():
 
     （以前 `_ticks_payload` 直接 `len(frame)` → 「看盘 tab」每拍失败一次）
     """
-    source = (REPO / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    source = legacy_app_source()
     block = source.split('def _book_ticks', 1)[1][:2000]
     assert "if not hasattr(frame, 'to_dict'):" in block
     # spark：DataFrame 不能用 `or` 判断真假 ✗

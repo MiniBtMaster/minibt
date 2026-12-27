@@ -55,11 +55,11 @@ def test_export_csv_pushes_actions_and_history(tmp_path, monkeypatch):
 
 # ------------------------------------------------------------ 打开文件 / 文件夹
 def test_open_export_uses_recent_when_no_path(tmp_path, monkeypatch):
-    from minibt.desk import app as appmod, protocol
+    from minibt.desk import commands_export as export_mod, protocol
 
     desk = _desk(tmp_path, monkeypatch)
     opened = []
-    monkeypatch.setattr(appmod, '_open_path',
+    monkeypatch.setattr(export_mod, '_open_path',
                         lambda target: (opened.append(target), '')[1])
     desk.handle(protocol.encode_command({
         'cmd': 'export_csv',
@@ -71,11 +71,11 @@ def test_open_export_uses_recent_when_no_path(tmp_path, monkeypatch):
 
 
 def test_open_export_folder_and_missing(tmp_path, monkeypatch):
-    from minibt.desk import app as appmod, protocol
+    from minibt.desk import commands_export as export_mod, protocol
 
     desk = _desk(tmp_path, monkeypatch)
     opened = []
-    monkeypatch.setattr(appmod, '_open_path',
+    monkeypatch.setattr(export_mod, '_open_path',
                         lambda target: (opened.append(target), '')[1])
     desk.handle(protocol.encode_command({
         'cmd': 'export_csv',
@@ -104,6 +104,54 @@ def test_open_path_reports_error(tmp_path):
     assert isinstance(result, str)
 
 
+def test_chart_settings_templates_setting_roundtrip(tmp_path, monkeypatch):
+    from minibt.desk import user_prefs as up
+
+    monkeypatch.setattr(up, 'PREFS_FILE', str(tmp_path / 'prefs.json'))
+    templates = [{'name': '日内', 'values': {'tickets': True}}]
+    values = up.set_setting('chart_settings_templates', templates)
+    assert values['chart_settings_templates'] == templates
+    assert up.settings()['chart_settings_templates'] == templates
+
+
+def test_open_path_opens_https_as_url(monkeypatch):
+    import sys
+    import types
+    from minibt.desk.app import _open_path
+
+    seen = {}
+
+    class FakeUrl:
+        def __init__(self, value):
+            self.value = value
+
+        @classmethod
+        def fromLocalFile(cls, value):
+            return cls('file://' + str(value))
+
+    class FakeDesktop:
+        @staticmethod
+        def openUrl(url):
+            seen['opened'] = url.value
+            return True
+
+    fake_core = types.ModuleType('PyQt6.QtCore')
+    fake_core.QUrl = FakeUrl
+    fake_gui = types.ModuleType('PyQt6.QtGui')
+    fake_gui.QDesktopServices = FakeDesktop
+    fake_pkg = types.ModuleType('PyQt6')
+    fake_pkg.QtCore = fake_core
+    fake_pkg.QtGui = fake_gui
+    monkeypatch.setitem(sys.modules, 'PyQt6', fake_pkg)
+    monkeypatch.setitem(sys.modules, 'PyQt6.QtCore', fake_core)
+    monkeypatch.setitem(sys.modules, 'PyQt6.QtGui', fake_gui)
+
+    url = ('https://github.com/MiniBtMaster/minibt/releases/download/'
+           'minibt-desk-v1.4.0/MiniBtDeskFull-1.4.0.7z')
+    assert _open_path(url) == ''
+    assert seen['opened'] == url
+
+
 # ------------------------------------------------------------ 前端接线
 def test_toast_action_support():
     app = _read('jslib/src/desk/app.ts')
@@ -113,7 +161,7 @@ def test_toast_action_support():
     assert "case 'exports'" in app
     assert 'this.quotePage?.setExports(items)' in app
     assert 'get exports(): ExportItem[]' in app
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-toast-action' in css
 
 

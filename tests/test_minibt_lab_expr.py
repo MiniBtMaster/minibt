@@ -94,7 +94,10 @@ def test_unknown_function_and_bad_syntax(panel):
 
 def test_minibt_catalog_indicator(panel):
     added = expr.register_catalog(only=('rsi',))
-    assert added >= 1
+    # 其它用例可能已注册过 PTA:RSI / RSI（注册表全局共享，replace=False）→
+    # 已存在时 added=0 也是正常的；关键是能正常求值且别名一致 ✓
+    assert added >= 0
+    assert any('RSI' in name.upper() for name in expr.registered())
     out = expr.evaluate('PTA:rsi($close, 14)', panel)
     assert out.shape == panel['close'].shape
     assert np.isfinite(out).sum().sum() > 0

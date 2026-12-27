@@ -240,6 +240,9 @@ def test_import_pi_sessions(tmp_path):
     assert result['ok'] is True and result['count'] == 1
     rows = agent.list_sessions()
     assert rows
+    # ★ 列表也要保留来源 / pi 路径，PiPanel 才能按「全部 / pi 默认路径」筛选 ✓
+    assert rows[0]['source'] == 'pi'
+    assert rows[0]['piPath'].endswith('abc123.jsonl')
     session = agent.load_session(rows[0]['id'])
     assert session['source'] == 'pi'
     session = agent.load_session(rows[0]['id'])
@@ -397,8 +400,7 @@ def test_editor_has_pi_button_and_session_tabs():
 
 def test_pi_button_active_state_is_neutral():
     """PI 按钮激活时**不用主题色**（用户 2026-11-08 要求 ✓）"""
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(
-        encoding='utf-8')
+    css = ((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     start = css.index('.desk-pi-toggle.on {')
     block = css[start:css.index('}', start)]
     assert 'desk-accent' not in block, block
@@ -538,8 +540,7 @@ def test_session_item_hover_buttons():
     assert 'if (!current && this.active)' in panel
     # 右键菜单仍然保留，并且加了「合并摘要到当前会话」✓
     assert 'label: ' in panel and '合并摘要到当前会话' in panel
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(
-        encoding='utf-8')
+    css = ((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-pi-item:hover .desk-pi-item-actions { display: flex; }' in css
 
 
@@ -603,9 +604,13 @@ def test_pi_panel_dir_menu_and_filtering():
     for token in ('_dirMenu', '使用默认目录', '选择文件夹', '最近打开过'):
         assert token in panel, token
     assert 'onDir' in panel and 'onPickDir' in panel
-    # 只显示当前目录下的会话 ✓
-    assert "const current = String(this.dir || '').toLowerCase();" in panel
-    assert "if (cwd && cwd !== current) return false;" in panel
+    # 只显示当前目录下的会话 ✓（cwd 必须**相等** + 路径归一化：Windows 大小写 /
+    # 反斜杠 / 尾部斜杠都算同一个目录 —— 用户 2026-12-25：切回当前目录时
+    # 「没 cwd 的会话」还赖在列表里 ✗）
+    assert 'const current = this._norm(this.dir);' in panel
+    assert 'if (current && this._norm(row.cwd) !== current) return false;' \
+        in panel
+    assert 'private _norm(path: unknown): string' in panel
     # 编辑器把「切目录」交给后端统一入口 + 资源管理器变了就拉会话 ✓
     editor = _read('desk/editor-panel.ts')
     assert "'explorer_set_root'" in editor
@@ -615,13 +620,16 @@ def test_pi_panel_dir_menu_and_filtering():
 
 # ------------------------------------------------- ⑦ 会话分屏
 def test_session_can_open_in_split_pane():
+    """会话也能放进分屏（v1.3.10 起 = **真分屏**：每个 pane 自己的标签条）✓"""
     editor = _read('desk/editor-panel.ts')
     assert 'paneSession' in editor
     assert 'private _targetPane(id: string): number {' in editor
     assert 'private _paneHost(pane: number): HTMLDivElement {' in editor
     assert 'this._activatePi(key, pane);' in editor
-    assert 'this._activatePi(sessionTarget, 1);' in editor      # 开分屏放右栏
-    assert 'this._activatePi(sessionId, 0);' in editor          # 关分屏搬回左栏
+    # 开分屏 → 把那个会话标签**挪到 pane 1**（真分屏：归属 + 自己的标签条）
+    assert 'this._moveTabToPane(this._tabKeyOfPi(sessionTarget), 1);' in editor
+    # 关分屏 → 搬回 pane 0
+    assert 'this._activatePi(movedSession, 0);' in editor
     # 打开会话时不再固定挂左栏
     assert 'this.host.appendChild(tab.chat.element);' not in editor
 
@@ -717,9 +725,12 @@ def test_tool_turn_limit_is_visible():
 
 def test_tool_result_reports_elapsed():
     source = (ROOT / 'minibt' / 'desk' / 'agent.py').read_text(encoding='utf-8')
-    assert "'elapsed': round(time.monotonic() - started, 2)" in source
+    # ★ 保留 3 位小数并保底 0.001：极快工具（write_file / read_file）不会
+    #   四舍五入成 0.0 导致前端不显示耗时 ✓
+    assert "round(max(0.001," in source
     chat = _read('desk/pi-chat.ts')
     assert 'elapsed' in chat
+    assert '所有工具卡都带时间' in chat
 
 
 def test_truncated_or_empty_reply_has_note():
@@ -731,9 +742,15 @@ def test_truncated_or_empty_reply_has_note():
 
 
 def test_max_turns_setting_can_reach_24():
+    """★ 工具轮数：默认 = **0（无限制）**；显式给了就照给（上限 200）✓"""
     config = agent.settings_of({'ai_max_turns': 30})
-    assert config['turns'] == 24
-    assert agent.settings_of({})['turns'] == agent.MAX_TURNS
+    assert config['turns'] == 30
+    # 不设 / 设 0 / 设 '无限制' → 0 = 不限制 ✓
+    assert agent.settings_of({})['turns'] == 0
+    assert agent.settings_of({'ai_max_turns': 0})['turns'] == 0
+    assert agent.settings_of({'ai_max_turns': '无限制'})['turns'] == 0
+    assert agent.parse_turns(9999) == agent.MAX_TURNS_LIMIT
+    assert agent.turns_of({'turns': 0}) == 0
 
 
 # ------------------------------------------------- ⑩ 底部「高级」限制（v1.3.7-17）
@@ -758,13 +775,13 @@ def test_limits_are_clamped():
     limits = pi.limits_of({'limits': {'turns': 999, 'timeout': 1,
                                       'output': 10, 'read': 1,
                                       'window': 10}})
-    assert limits['turns'] == 60          # 上限 60 ✓
+    assert limits['turns'] == agent.MAX_TURNS_LIMIT   # 上限 200 ✓
     assert limits['timeout'] == 5.0       # 下限 5 秒 ✓
     assert limits['output'] == 2000
     assert limits['read'] == 4000
     assert limits['window'] == 10         # >0 就按它；0 = 跟随模型 ✓
     default = pi.limits_of({'limits': {}})
-    assert default['turns'] == agent.MAX_TURNS
+    assert default['turns'] == 0          # 默认 = 无限制 ✓
     assert default['timeout'] == agent.COMMAND_TIMEOUT
 
 
@@ -784,14 +801,13 @@ def test_models_patch_carries_limits_and_frontend_renders():
     rows = _wait(desk, lambda items: [r for r in items
                                       if r.get('type') == 'pi_models'])
     assert 'limits' in rows[0]
-    assert rows[0]['limits']['turns'] >= 1
+    assert rows[0]['limits']['turns'] >= 0
     page = _read('desk/pi-models.ts')
     assert 'desk-pi-advanced' in page
     assert '工具轮数' in page and '命令超时' in page
     assert '工具输出' in page and '上下文窗口' in page
     assert 'this.data.limits' in page
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(
-        encoding='utf-8')
+    css = ((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-pi-advanced {' in css
 
 
@@ -941,7 +957,7 @@ def test_frontend_disables_pi_button_when_missing():
     # 没装 → 点开也要拦下
     assert 'if (this.piInstalled === false) {' in page
     assert 'PI_INSTALL_HINT' in page
-    css = (JSLIB / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk' / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-pi-toggle:disabled' in css
 
 
@@ -1025,12 +1041,15 @@ def test_stream_captures_thinking_and_round_usage(think_llm, tmp_path):
             if event.get('event') == 'thinking'] == ['先读文件…']
     assert 'tool' in kinds and 'tool_result' in kinds
     saved = agent.load_session(session['id'])
-    first = saved['messages'][2]
+    # ★ system 提示**不再写进会话文件**（每轮现拼；以前落盘 → 上下文虚高 ✗）
+    assert all(message['role'] != 'system'
+               for message in saved['messages'])
+    first = saved['messages'][1]
     assert first['role'] == 'assistant'
     assert first['thinking'] == '先读文件…'
     assert first['usage']['prompt'] == 100
     assert first['usage']['cached'] == 64          # 缓存 token ✓
-    tool = saved['messages'][3]
+    tool = saved['messages'][2]
     assert tool['role'] == 'tool' and tool['name'] == 'read_file'
     assert 'a.py' in tool['args'] and tool['elapsed'] >= 0
     # 思考过程**不发给模型**（只留在会话里给界面看 ✓）
@@ -1094,7 +1113,7 @@ def test_chat_page_matches_pi_agent_web():
                   'desk-pi-code-wrap', 't/s', '回到底部',
                   'desk-pi-tool-args', '无输出'):
         assert token in chat, token
-    css = (JSLIB / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk' / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     for token in ('.desk-pi-body', '.desk-pi-nav-node', '.desk-pi-fold-body',
                   '.desk-pi-usage', '.desk-pi-code-wrap', '.desk-pi-jump',
                   '.desk-pi-nav-label'):
@@ -1113,7 +1132,7 @@ def test_chat_page_matches_pi_agent_web():
 # ------------------------------- ⑭ 代码块底色 / 结论复制 / 右键粘贴（v1.3.7-21）
 def test_code_block_has_no_inline_background():
     """代码块里的 `<code>` 不能带行内底色（以前每行都像被选中 ✗）"""
-    css = (JSLIB / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk' / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-pi-msg-body pre code' in css
     assert 'background: transparent' in css
     chat = _read('desk/pi-chat.ts')
@@ -1130,10 +1149,15 @@ def test_copy_button_always_below_conclusion():
 
 
 def test_right_click_paste_goes_through_backend():
-    """右键粘贴：Qt 壳里浏览器剪贴板读不到 → 走后端 `pi_paste` ✓"""
+    """右键菜单的「粘贴」：Qt 壳里浏览器剪贴板读不到 → 走后端 `pi_paste` ✓
+
+    ★ 用户 2026-12-26：右键从「直接粘贴 / 直接禁用」改成**菜单**
+      （复制 / 剪切 / 粘贴）→ 粘贴是菜单里的一项，仍走 `requestPaste()`
+    """
     chat = _read('desk/pi-chat.ts')
     assert "addEventListener('contextmenu'" in chat
-    assert 'this.requestPaste();' in chat
+    assert 'this.openEditMenu(event, this.input);' in chat
+    assert 'run: () => this.requestPaste(),' in chat
     assert "this.options.onCommand('pi_paste'" in chat
     assert 'applyPaste(text: string, ok = true)' in chat
     assert 'private insertText(text: string): void' in chat
@@ -1148,6 +1172,8 @@ def test_right_click_paste_goes_through_backend():
 
 def test_pi_paste_reads_clipboard(monkeypatch):
     """`pi_paste` 命令：把系统剪贴板内容推回去（Qt 不可用也不炸 ✓）"""
+    from minibt.desk import qt_clipboard
+    monkeypatch.setattr(qt_clipboard, '_defer', lambda fn: False)
     desk = _desk('.')
     desk._on_pi_paste({'id': 'abc'})
     rows = _wait(desk, lambda items: [r for r in items
@@ -1194,16 +1220,22 @@ def test_console_height_is_draggable_and_close_on_right():
     assert 'consoleHeight + (startY - moveEvent.clientY)' in editor.replace(
         'startHeight', 'consoleHeight')
     assert 'desk-resizing-v' in editor
-    # 关闭按钮最后追加（→ 贴最右）✓
-    assert 'consoleHead.append(consoleActions, consoleClose);' in editor
+    # × 仍然**最后追加**（→ 贴最右）✓；放大按钮（⤢）插在它前面
+    assert 'consoleHead.append(consoleActions, expandBtn, consoleClose);' in editor
+    assert 'private _toggleConsoleMax(): void' in editor
+    assert 'desk-editor-console-max' in editor
     assert "addAction('AI 对话'" not in editor
     # cd 之后提示符跟着变 ✓
     assert 'private _trackCd(line: string): void' in editor
     assert 'private _syncTerminalPrompt(): void' in editor
-    css = (JSLIB / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk' / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-editor-console-resize' in css
     assert 'cursor: ns-resize' in css
-    assert '.desk-editor-console-close { margin-left: auto; }' in css
+    # 动作组**整组贴右**（margin-left:auto 挂在 actions 上，× 紧跟其后 6px）✓
+    assert '.desk-editor-console-actions {' in css
+    assert 'margin-left: auto; display: flex; align-items: center; gap: 4px;' in css
+    assert '.desk-editor-console-head > .desk-editor-console-close {' in css
+    assert 'margin-left: 6px;' in css
     assert 'height: 220px' in css
 
 
@@ -1211,7 +1243,7 @@ def test_console_dom_layout_has_handle_and_no_ai_button():
     """DOM 层：拖拽条在、AI 对话按钮没了、× 是最后一个（最右）✓"""
     editor = _read('desk/editor-panel.ts')
     assert "resize.className = 'desk-editor-console-resize';" in editor
-    assert "resize.title = '拖动调整终端 / REPL 高度';" in editor
+    assert "resize.title = t('editor.console.resizeTitle');" in editor
     assert 'this.consolePane.append(resize, consoleHead' in editor
     assert 'this.consolePane.style.height' in editor
 
@@ -1220,7 +1252,7 @@ def test_console_dom_layout_has_handle_and_no_ai_button():
 def test_console_single_button_keeps_last_tab():
     """终端 + REPL 合成一个按钮，打开的是「上次用的页签」✓"""
     editor = _read('desk/editor-panel.ts')
-    assert "this._button('终端', () => {" in editor
+    assert "this._button(t('editor.toolbar.console'), () => {" in editor
     assert 'this.openConsole(this.consoleTab);' in editor
     # 工具栏里不再有单独的 REPL 按钮
     assert "this._button('REPL'" not in editor
@@ -1236,10 +1268,10 @@ def test_send_to_ai_menu_targets_sessions():
                   'appendToInput', '新建会话'):
         assert token in editor, token
     # 三个入口都在
-    assert "this._button('发给 AI ▾'" in editor
-    assert "label: '发给 AI'," in editor                     # 编辑器右键
-    assert "label: '发给 AI（文件地址）'" in editor            # 资源管理器
-    assert "label: '发给 AI（全部代码）'" in editor
+    assert "this._button(t('editor.toolbar.ai')" in editor
+    assert "label: t('editor.menu.sendAi')," in editor                     # 编辑器右键
+    assert "label: t('editor.menu.sendAiPath')," in editor            # 资源管理器
+    assert "label: t('editor.menu.sendAiFile')," in editor
     chat = _read('desk/pi-chat.ts')
     assert 'appendToInput(text: string): void {' in chat
     assert '已插入代码，按 Enter 发送' in chat
@@ -1251,3 +1283,514 @@ def test_send_to_ai_falls_back_to_last_open_file():
     assert 'private _aiSourceTab()' in editor
     assert 'for (const tab of this.open.values()) fallback = tab;' in editor
     assert 'const tab = this._aiSourceTab();' in editor
+
+
+# --------------------------------------------- tool 配对修复 + 真值上下文
+def test_sanitize_tool_pairs_drops_orphan_tool_messages():
+    """压缩 / 裁剪切断了工具调用 → 「tool 消息没有前置 tool_calls」会被 API 400 ✓"""
+    rows = [
+        {'role': 'user', 'content': 'q'},
+        {'role': 'assistant', 'content': '', 'tool_calls': [
+            {'id': 'c1', 'function': {'name': 'read_file',
+                                      'arguments': '{}'}}]},
+        {'role': 'tool', 'tool_call_id': 'c1', 'name': 'read_file',
+         'content': 'print(1)'},
+        {'role': 'assistant', 'content': 'done'},
+    ]
+    # 尾巴从 tool 消息开始（它的 assistant.tool_calls 被压进摘要了）
+    tail = agent.sanitize_tool_pairs(rows[2:])
+    assert [item['role'] for item in tail] == ['assistant']
+    # 完整的一对不能动
+    assert [item['role'] for item in agent.sanitize_tool_pairs(rows)] == [
+        'user', 'assistant', 'tool', 'assistant']
+    # tool_calls 的结果缺失 → 去掉 tool_calls，保留文字
+    half = [{'role': 'assistant', 'content': '我先读一下',
+             'tool_calls': [{'id': 'c1', 'function': {'name': 'x',
+                                                     'arguments': '{}'}}]},
+            {'role': 'user', 'content': '继续'}]
+    fixed = agent.sanitize_tool_pairs(half)
+    assert 'tool_calls' not in fixed[0]
+    assert fixed[0]['content'].startswith('我先读一下')
+
+
+def test_api_messages_repairs_broken_history():
+    """老会话（已损坏）在发出去之前被修好 → 不再 400 ✓"""
+    rows = [{'role': 'system', 'content': 'S'},
+            {'role': 'tool', 'tool_call_id': 'nope', 'content': '掉队'},
+            {'role': 'user', 'content': 'hi'}]
+    api = agent.api_messages(rows)
+    assert [item['role'] for item in api] == ['system', 'user']
+
+
+def test_compress_keeps_tool_pairs_valid():
+    """压缩后的尾巴必须能过「tool 紧跟 tool_calls」的校验（否则用户看到 400 ✗）"""
+    rows = [
+        {'role': 'user', 'content': 'q' * 200},
+        {'role': 'assistant', 'content': '', 'tool_calls': [
+            {'id': 'x1', 'function': {'name': 'read_file',
+                                      'arguments': '{"path":"a.py"}'}}]},
+        {'role': 'tool', 'tool_call_id': 'x1', 'name': 'read_file',
+         'content': 'print(1)'},
+    ] * 4
+    original = agent.chat_once
+    agent.chat_once = lambda *a, **k: {'ok': True, 'content': '摘要'}
+    try:
+        out = agent.compress_messages({'model': 'm', 'key': 'k',
+                                       'base': 'http://x'}, rows, keep_tail=2)
+    finally:
+        agent.chat_once = original
+    assert out[0]['content'].startswith('（更早的对话已压缩）')
+    assert out[1]['role'] != 'tool'
+    assert [item['role'] for item in agent.sanitize_tool_pairs(out)] == [
+        item['role'] for item in out]
+
+
+def test_context_report_prefers_model_reported_usage():
+    """上下文用**模型报回来的真值**（prompt + completion），**原样显示** ✓
+
+    ★ 用户 2026-12-19（第四次反馈）：顶栏就显示模型报回来的那个数 ——
+      不加估算增量、不乘校准系数（以前「真值 + 增量」→ 刚压完又 60% ✗）。
+      「下一句发出去大概多少」只在裁剪 / 压缩判断里用 `live_context()` ✓
+    """
+    messages = [{'role': 'user', 'content': 'x' * 40}] * 10
+    usage = {'last_prompt': 26000, 'last_completion': 400,
+             'context_est': agent.messages_tokens(messages)}
+    report = agent.context_report(messages, {'window': 128000},
+                                  'deepseek-chat', usage, 0)
+    assert report['source'] == 'model'
+    assert report['context'] == 26400
+    assert abs(report['percent'] - 20.6) < 0.2
+    # 之后又加了一句（还没发出去）→ 显示的**还是**真值本身（不加增量 ✓）
+    rows = messages + [{'role': 'user', 'content': 'y' * 4000}]
+    grown = agent.context_report(rows, {'window': 128000}, 'deepseek-chat',
+                                 usage, 0)
+    assert grown['source'] == 'model'
+    assert grown['context'] == 26400
+    # 但「下一句发出去是多少」要能涨（裁剪 / 压缩判断走 live_context ✓）
+    tokens, source = agent.live_context(usage, rows, 0)
+    assert source == 'model' and tokens > 26400
+    # 没真值 → 退回估算，并标明 estimate
+    plain = agent.context_report(messages, {'window': 128000},
+                                 'deepseek-chat', {}, 0)
+    assert plain['source'] == 'estimate'
+    assert 0 <= plain['percent'] <= 100
+
+
+def test_context_report_counts_tools_and_system_overhead():
+    """估算要算上 tools / system 开销（以前系统性偏低 → 55%↔100% 乱跳 ✓）"""
+    messages = [{'role': 'user', 'content': 'x' * 400}] * 5
+    plain = agent.context_report(messages, {'window': 128000},
+                                 'deepseek-chat', {}, 0)
+    with_tools = agent.context_report(messages, {'window': 128000},
+                                      'deepseek-chat', {}, 14000)
+    assert with_tools['context'] == plain['context'] + 14000
+    assert with_tools['percent'] > plain['percent']
+    # 「完全权限」档有 80+ 个工具 → 光 tools 定义就是一大笔（≈ 1.4 万 token）✓
+    assert agent.context_overhead('full') > 5000
+    # 只读档工具少 → 开销小得多（说明确实按权限算的 ✓）
+    assert agent.context_overhead('readonly') < agent.context_overhead('full')
+
+
+def test_context_report_is_not_clamped_to_55_percent():
+    """老 bug：估算超 55% 就被 `_kept_tokens()` 压回 55% → 界面永远是 55% ✗"""
+    messages = [{'role': 'user', 'content': 'x' * 10000}] * 40
+    report = agent.context_report(messages, {'window': 128000},
+                                  'deepseek-chat', {}, 0)
+    assert report['source'] == 'estimate'
+    assert report['percent'] > 60            # 不是那个假的 55% ✓
+
+
+def test_token_factor_calibrates_estimate():
+    """量到一次真值 → 记住「真值 / 估算」的比例，以后估算也按它换算 ✓"""
+    messages = [{'role': 'user', 'content': 'x' * 400}] * 5
+    est = agent.messages_tokens(messages)
+    usage = {'last_prompt': est * 14 // 10, 'last_completion': 10,
+             'context_est': est, 'token_factor': 1.4}
+    with_factor = agent.context_report(messages, {'window': 128000},
+                                       'deepseek-chat', usage, 0)
+    no_factor = agent.context_report(messages, {'window': 128000},
+                                     'deepseek-chat', {'token_factor': 1.0}, 0)
+    assert with_factor['context'] > no_factor['context']
+    # 老会话没有 token_factor 时，用 last_prompt / context_est 现推一个 ✓
+    older = {'last_prompt': est * 2, 'last_completion': 0, 'context_est': est}
+    assert agent.token_factor(older) > 1.0
+
+
+def test_context_report_clamps_to_window():
+    messages = [{'role': 'user', 'content': 'x' * 40}] * 10
+    huge = {'last_prompt': 300000, 'last_completion': 10,
+            'context_est': agent.messages_tokens(messages)}
+    report = agent.context_report(messages, {'window': 128000},
+                                  'deepseek-chat', huge)
+    assert report['percent'] == 100.0 and report['context'] == 128000
+
+
+def test_compress_drops_stale_real_context():
+    """压缩之后「上一次的真值」不能再代表当前上下文 ✓"""
+    run = agent.AgentRun.__new__(agent.AgentRun)
+    run.session = {'id': 's', 'usage': {'last_prompt': 120000,
+                                        'last_completion': 500,
+                                        'context_real': 120500,
+                                        'context_est': 30000}}
+    run.drop_real_context()
+    assert run.session['usage']['context_real'] == 0
+    assert run.session['usage']['context_est'] == 0
+
+
+def test_track_usage_records_real_context_and_pushes_same_numbers():
+    """usage 事件推的 context/percent 必须和界面口径一致（真值优先）✓"""
+    run = agent.AgentRun.__new__(agent.AgentRun)
+    pushed = []
+    run.session = {'id': 's', 'usage': {}}
+    run.config = {'window': 128000, 'model': 'deepseek-chat', 'price_in': 0,
+                  'price_out': 0}
+    run.push = lambda patch: pushed.append(patch)
+    messages = [{'role': 'user', 'content': 'hi'}] * 4
+    run.track_usage({'prompt_tokens': 20000, 'completion_tokens': 300}, messages)
+    usage = run.session['usage']
+    assert usage['context_real'] == 20300
+    # context_est 现在是「含 tools / system 开销」的同一套口径 ✓
+    assert usage['context_est'] == run.estimate_context(messages)
+    assert usage['context_est'] > agent.messages_tokens(messages)
+    assert usage['token_factor'] > 0
+    event = [item for item in pushed if item.get('event') == 'usage'][-1]
+    assert event['context'] == 20300
+    assert event['source'] == 'model'
+    assert abs(event['percent'] - 15.9) < 0.2
+
+
+def test_context_report_drops_model_usage_only_when_invalidated():
+    """真值只在**明确作废**（压缩 / 裁剪写 `context_real = 0`）时才退回估算 ✓
+
+    ★ 用户 2026-12-19：以前靠「估算比记录时小一大截 / 首条变了 / 条数变了」
+      去**猜**真值过期 → 磁盘会话一截断就判作废，顶栏 62% 跳 16% ✗
+      现在不猜：只要 `context_real` 没被写成 0，就一直用模型报回来的数 ✓
+    """
+    messages = [{'role': 'user', 'content': 'x' * 40}] * 10
+    # 估算和记录时差很远（磁盘会话被截断过）→ 真值照样有效，不再猜它过期 ✓
+    stale = {'last_prompt': 168000, 'last_completion': 500,
+             'context_est': 200000}
+    report = agent.context_report(messages, {'window': 128000},
+                                  'deepseek-flash', stale, 0)
+    assert report['source'] == 'model'
+    assert report['context'] == 128000        # 168500 超过窗口 → 夹到 100% ✓
+    assert report['percent'] == 100.0
+    # 压缩 / 裁剪把 `context_real` 写成 0 → 真值作废，退回估算 ✓
+    dropped = dict(stale, context_real=0, context_est=0, context_at=0,
+                   context_head='')
+    fallback = agent.context_report(messages, {'window': 128000},
+                                    'deepseek-flash', dropped, 0)
+    assert fallback['source'] == 'estimate'
+    assert fallback['percent'] < 100
+    # 反过来：换算下来没过期（估算没掉）→ 真值照旧 ✓
+    fresh = {'last_prompt': 20000, 'last_completion': 100,
+             'context_est': agent.messages_tokens(messages)}
+    ok = agent.context_report(messages, {'window': 128000}, 'deepseek-flash',
+                              fresh, 0)
+    assert ok['source'] == 'model'
+    assert ok['context'] == 20100
+
+
+def test_track_usage_records_context_at():
+    run = agent.AgentRun.__new__(agent.AgentRun)
+    run.session = {'id': 's', 'usage': {}}
+    run.config = {'window': 128000, 'model': 'deepseek-chat', 'price_in': 0,
+                  'price_out': 0}
+    run.push = lambda patch: None
+    messages = [{'role': 'user', 'content': 'hi'}] * 5
+    run.track_usage({'prompt_tokens': 9000, 'completion_tokens': 20}, messages)
+    assert run.session['usage']['context_at'] == 5
+
+
+# ------------------------------------------------------ 工具输出「无限制」
+def test_tool_output_limit_helper():
+    """默认 = 无限制；0 / 负数 / 空 = 无限制；正数 = 显式上限 ✓"""
+    assert agent.tool_output_limit(None) == 0
+    assert agent.tool_output_limit('') == 0
+    assert agent.tool_output_limit(0) == 0
+    assert agent.tool_output_limit(-5) == 0
+    assert agent.tool_output_limit(8000) == 8000
+
+
+def test_limits_and_config_keep_zero_output(monkeypatch, tmp_path):
+    """模型对话框「高级 → 工具输出 = 无限制」→ config.maxOutput = 0 ✓"""
+    from minibt.desk import pi as _pi
+    models = {'providers': {}, 'active': {}, 'limits': {'output': 0}}
+    assert _pi.limits_of(models)['output'] == 0
+    assert _pi.model_config(models).get('maxOutput') == 0
+    models['limits'] = {'output': 16000}
+    assert _pi.limits_of(models)['output'] == 16000
+    assert _pi.model_config(models).get('maxOutput') == 16000
+    # 没设 → 默认无限制（0）✓
+    models['limits'] = {}
+    assert _pi.limits_of(models)['output'] == 0
+    assert _pi.model_config(models).get('maxOutput') == 0
+
+
+def test_limits_and_config_context_trim_switch():
+    """「模型 → 高级 → 上下文裁剪」：1 自动（默认）/ 0 不裁剪 ✓"""
+    from minibt.desk import pi as _pi
+    models = {'providers': {}, 'active': {}, 'limits': {}}
+    assert _pi.limits_of(models)['trim'] == 1
+    assert _pi.model_config(models)['trim'] == 'auto'
+    models['limits'] = {'trim': 0}
+    assert _pi.limits_of(models)['trim'] == 0
+    assert _pi.model_config(models)['trim'] == 'off'
+    models['limits'] = {'trim': 1}
+    assert _pi.limits_of(models)['trim'] == 1
+    assert _pi.model_config(models)['trim'] == 'auto'
+
+
+def test_run_tool_output_unlimited_does_not_truncate():
+    """`output=0` → 工具输出不截断（以前 `[:0]` 会变空字符串 ✗）"""
+    original = agent._run_command_capture
+    agent._run_command_capture = lambda *a, **k: (
+        ('x' * 20000).encode(), 0, False)
+    try:
+        limited = agent.run_tool('run_command', {'command': 'echo'}, '.',
+                                 {'output': 8000})
+        unlimited = agent.run_tool('run_command', {'command': 'echo'}, '.',
+                                   {'output': 0})
+    finally:
+        agent._run_command_capture = original
+    assert len(limited) == 8000
+    assert len(unlimited) == 20000
+
+
+# ------------------------------------------------- 设置 → PI 助手 / 发送方式
+def test_pi_assistant_settings_persist():
+    for key, value in (
+        ('pi_max_ui_messages', 1000),
+        ('pi_prune_ui_messages', 600),
+        ('pi_stream_paint_ms', 120),
+        ('pi_input_max_height', 480),
+        ('pi_chat_font_size', 14),
+        ('pi_tool_args_max_chars', 8000),
+        ('pi_tool_result_max_chars', 50000),
+        ('pi_thinking_max_chars', 10000),
+    ):
+        user_prefs.set_setting(key, value)
+    values = user_prefs.settings()
+    assert values['pi_max_ui_messages'] == 1000
+    assert values['pi_prune_ui_messages'] == 600
+    assert values['pi_stream_paint_ms'] == 120
+    assert values['pi_chat_font_size'] == 14
+    assert values['pi_thinking_max_chars'] == 10000
+
+
+def test_pi_send_modes_append_queue_now(tmp_path, monkeypatch):
+    desk = _desk(str(tmp_path))
+    session = agent.create_session(str(tmp_path), '测试')
+    pi.save_models({
+        'providers': {'deepseek': {
+            'base': 'http://127.0.0.1:9/v1', 'apiKey': 'k',
+            'models': ['deepseek-chat']}},
+        'active': {'provider': 'deepseek', 'model': 'deepseek-chat'},
+    })
+    appended = []
+    fake_run = type('R', (), {
+        'append_user': lambda self, text: appended.append(text) or True,
+    })()
+    agent.RUNS[session['id']] = fake_run
+    cancelled = []
+    monkeypatch.setattr(agent, 'cancel',
+                        lambda sid: cancelled.append(sid) or True)
+    # 追加发送
+    desk._on_pi_send({'id': session['id'], 'text': '追加1',
+                      'send_mode': 'append'})
+    assert appended == ['追加1']
+    # 排队发送
+    desk._on_pi_send({'id': session['id'], 'text': '排队1',
+                      'send_mode': 'queue'})
+    assert (desk._pi_queue[session['id']][-1]['text'] == '排队1')
+    # 立即发送 → cancel 当前任务并插到**队首**（用户 2026-12-19：
+    # 立即发送 / 追加发送都要优先于排队发送 ✓）
+    desk._on_pi_send({'id': session['id'], 'text': '马上发',
+                      'send_mode': 'now'})
+    assert cancelled == [session['id']]
+    assert (desk._pi_queue[session['id']][0]['text'] == '马上发')
+    assert [row['text'] for row in desk._pi_queue[session['id']]] \
+        == ['马上发', '排队1']
+    events = [row for row in _rows(desk)
+              if row.get('type') == 'pi_event']
+    assert any(row.get('event') == 'appended' for row in events)
+    assert any(row.get('event') == 'queued' for row in events)
+
+
+def test_flush_pi_queue_preserves_remaining_messages(tmp_path, monkeypatch):
+    desk = _desk(str(tmp_path))
+    sent = []
+    monkeypatch.setattr(desk, '_on_pi_send', lambda payload: sent.append(payload))
+    desk._pi_queue = {'s1': [{'text': '第1条'}, {'text': '第2条'}]}
+    desk.flush_pi_queue('s1')
+    assert [row['text'] for row in sent] == ['第1条']
+    assert desk._pi_queue['s1'] == [{'text': '第2条'}]
+    desk.flush_pi_queue('s1')
+    assert [row['text'] for row in sent] == ['第1条', '第2条']
+
+
+# ================================================================ 上下文显示
+# 用户 2026-12-19：右上角 90k/128k（截断那一刻的值）→ 继续跑变 50 多 → 又变
+# 66%（85k/128k），看着像乱跳。查下来三个数字都是真值，真 bug 是：
+# **裁剪 / 压缩只推了提示行，meter 还挂着裁剪前的旧数字** ✗
+
+
+def _run_for_context(usage=None):
+    run = agent.AgentRun.__new__(agent.AgentRun)
+    run.session = {'id': 's', 'usage': dict(usage or {})}
+    run.config = {'window': 128000, 'model': 'deepseek-chat',
+                  'permission': 'full'}
+    run.options = {}
+    run.pushed = []
+    run.push = lambda patch: run.pushed.append(patch)
+    run.context_overhead = lambda: 0
+    run.save = lambda messages: run.session.__setitem__('messages', messages)
+    return run
+
+
+def test_trim_publishes_context_right_after():
+    """★ 裁剪之后必须**立刻**推一条新的 usage（不然 meter 卡在裁剪前的 90k）✓"""
+    run = _run_for_context({'last_prompt': 120000, 'last_completion': 500,
+                            'context_real': 120500, 'context_est': 118000,
+                            'context_at': 10, 'token_factor': 1.0})
+    run.session['messages'] = [{'role': 'user', 'content': 'x' * 40000}
+                               ] * 40
+    messages = list(run.session['messages'])
+    run.prepare_context(messages)
+    events = [item.get('event') for item in run.pushed]
+    assert 'trimmed' in events
+    # 裁剪事件之后、同一个事件之前就该有 usage（立刻反映新上下文）✓
+    last_usage = [item for item in run.pushed
+                  if item.get('event') == 'usage'][-1]
+    assert last_usage['context'] < 128000
+    assert last_usage['percent'] < 95
+    # trimmed 事件自己也带 percent（提示行显示「上下文 43%」✓）
+    trimmed = [item for item in run.pushed
+               if item.get('event') == 'trimmed'][-1]
+    assert trimmed['percent'] > 0
+    assert trimmed['percent'] == last_usage['percent']
+    # 真值被作废 → 用估算（新上下文）✓
+    assert last_usage['source'] == 'estimate'
+    assert run.session['usage']['context_real'] == 0
+
+
+def test_trim_publish_happens_before_task_ends():
+    """裁剪那一下就是「90k 卡住」的根源 → usage 必须排在同一次调用里 ✓"""
+    run = _run_for_context({'last_prompt': 120000, 'last_completion': 500,
+                            'context_real': 120500, 'context_est': 118000,
+                            'context_at': 10})
+    messages = [{'role': 'user', 'content': 'x' * 40000}] * 40
+    run.prepare_context(messages)
+    order = [item.get('event') for item in run.pushed]
+    assert order.index('usage') < order.index('trimmed')
+
+
+def test_publish_context_uses_saved_session_messages():
+    """`publish_context()` 不给 messages → 用会话里已保存的那份 ✓"""
+    run = _run_for_context()
+    run.session['messages'] = [{'role': 'user', 'content': 'x' * 40}] * 5
+    report = run.publish_context()
+    assert report['window'] == 128000
+    assert report['context'] > 0
+    event = [item for item in run.pushed if item.get('event') == 'usage'][-1]
+    assert event['context'] == report['context']
+
+
+def test_compress_publishes_context_right_after(monkeypatch):
+    """压缩之后同样立刻重报（不然 meter 还挂着压缩前的数字）✓"""
+    run = _run_for_context({'last_prompt': 100000, 'last_completion': 500,
+                            'context_real': 100500, 'context_est': 98000,
+                            'context_at': 10})
+    run.options = {'compress': True}
+    monkeypatch.setattr(agent, 'compress_messages',
+                        lambda config, messages, **kw: [
+                            {'role': 'assistant', 'content': '（摘要）'},
+                            {'role': 'user', 'content': '最近那句'}])
+    messages = [{'role': 'user', 'content': 'x' * 40000}] * 20
+    run.maybe_compress(messages)
+    events = [item.get('event') for item in run.pushed]
+    assert 'compressed' in events and 'usage' in events
+    assert events.index('usage') < events.index('compressed')
+    compressed = [item for item in run.pushed
+                  if item.get('event') == 'compressed'][-1]
+    assert compressed['percent'] < 50
+
+
+# ================================================================ 上下文裁剪开关
+# 用户 2026-12-20：对话被自动裁掉（136 条更早消息没了）= 严重问题 →
+# 加一个「不裁剪」开关：不压缩、不裁剪、落盘也不截 ✓
+
+
+def test_context_trim_mode_parsing_and_settings():
+    """开关归一：0 / False / 'off' / '不裁剪' → off；其它（含空）→ auto ✓"""
+    assert agent.context_trim_mode(None) == 'auto'
+    assert agent.context_trim_mode('') == 'auto'
+    assert agent.context_trim_mode('auto') == 'auto'
+    assert agent.context_trim_mode(1) == 'auto'
+    for value in (0, False, 'off', 'OFF', 'false', '不裁剪', '关闭'):
+        assert agent.context_trim_mode(value) == 'off'
+    # 设置项 → config（`settings_of` 里带出来 ✓）
+    assert agent.settings_of({'ai_context_trim': 'off'})['trim'] == 'off'
+    assert agent.settings_of({})['trim'] == 'auto'
+
+
+def test_prepare_context_keeps_everything_when_trim_off(monkeypatch):
+    """关了裁剪 → 99% 也**不裁剪、不压缩**（历史一条不丢 ✓）"""
+    run = _run_for_context({'last_prompt': 124000, 'last_completion': 500,
+                            'context_real': 124500, 'context_est': 120000,
+                            'context_at': 10, 'token_factor': 1.0})
+    run.config['trim'] = 'off'
+    run.options = {'compress': True}
+
+    def boom(*args, **kwargs):
+        raise AssertionError('关了裁剪不该压缩 ✗')
+
+    monkeypatch.setattr(agent, 'compress_messages', boom)
+    messages = [{'role': 'user', 'content': 'x' * 40000}] * 40
+    kept = run.prepare_context(messages)
+    assert kept is messages                     # 原样返回 ✓
+    events = [item.get('event') for item in run.pushed]
+    assert 'trimmed' not in events
+    assert 'compressed' not in events
+    assert 'context_warn' in events             # 告警还在（只提醒，不动历史 ✓）
+
+
+def test_prepare_context_still_trims_when_trim_auto():
+    """默认（auto）行为不变：到 95% 还是裁剪 ✓（对照组）"""
+    run = _run_for_context({'last_prompt': 120000, 'last_completion': 500,
+                            'context_real': 120500, 'context_est': 118000,
+                            'context_at': 10, 'token_factor': 1.0})
+    run.config['trim'] = 'auto'
+    messages = [{'role': 'user', 'content': 'x' * 40000}] * 40
+    kept = run.prepare_context(messages)
+    assert kept is not messages and len(kept) < len(messages)
+
+
+def test_trim_enabled_reads_session_option():
+    """会话选项 `contextTrim` 也能关（`trim_enabled()` 三条来源）✓"""
+    run = _run_for_context()
+    run.session['options'] = {'contextTrim': 'off'}
+    assert run.trim_enabled() is False
+    run.session['options'] = {}
+    run.config['trim'] = 'off'
+    assert run.trim_enabled() is False
+    run.config['trim'] = 'auto'
+    assert run.trim_enabled() is True
+
+
+def test_save_session_keeps_all_when_trim_off(monkeypatch, tmp_path):
+    """关了裁剪 → **落盘也一条不丢**（以前窗口小就把会话文件截了 ✗）✓"""
+    monkeypatch.setattr(agent, 'SESSIONS_DIR', str(tmp_path / 'sessions'))
+    monkeypatch.setattr(agent, '_pref_trim_mode', lambda: 'auto')
+    rows = [{'role': 'user', 'content': 'x' * 400} for _ in range(250)]
+    session = {'id': 'keep-all', 'title': '不裁剪', 'cwd': '.',
+               'messages': list(rows), 'contextWindow': 8000,
+               'usage': {'context_overhead': 2000, 'token_factor': 1.0},
+               'options': {'contextTrim': 'off'}}
+    agent.save_session(session)
+    assert len(agent.load_session('keep-all')['messages']) == 250
+    # 同一个会话把开关放回 auto → 按 token 预算裁（老行为 ✓）
+    session['options'] = {}
+    session['messages'] = list(rows)
+    agent.save_session(session)
+    assert len(agent.load_session('keep-all')['messages']) < 250

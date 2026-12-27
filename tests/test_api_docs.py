@@ -28,9 +28,12 @@ def _load_generator():
 def test_api_docs_are_up_to_date():
     # 必须在**独立进程**里检查：其他测试可能 import 指标库 / 跑工作流，
     # 动态给 IndFrame 加 line property（`set_property`），进程内检查会误报 ✗
+    # ★ Windows 的 `text=True` 用**本机编码（GBK）**解码子进程输出 →
+    #   中文 / ✓ 之类的字节直接 UnicodeDecodeError（实测）→ 显式 UTF-8 ✓
     result = subprocess.run(
         [sys.executable, str(SCRIPT), '--check'],
-        cwd=str(REPO), capture_output=True, text=True, timeout=300)
+        cwd=str(REPO), capture_output=True, text=True, timeout=300,
+        encoding='utf-8', errors='replace')
     assert result.returncode == 0, result.stdout + result.stderr
 
 

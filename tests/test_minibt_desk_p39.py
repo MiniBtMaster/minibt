@@ -54,7 +54,7 @@ def test_remove_menu_lists_every_chart():
     for key in ('this.cellItems.forEach', '_cellTitle(',
                 '删除全部指标', 'removeIndicator(' ,
                 'row.source, cell, row.identity',
-                'removeStrategy(this.activeCell)', 'removeSource?.('):
+                'this.removeStrategy(cell)', 'removeSource?.('):
         assert key in page, key
     # 一个指标可能有多条线 → 按 `source` 归组；`tv:` / `pi:` 不能只取第一段 ✓
     assert 'const source = this._lineSource(item);' in page

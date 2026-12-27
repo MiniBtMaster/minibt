@@ -2,6 +2,7 @@
 import pathlib
 
 import pytest
+from desk_source import legacy_app_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -77,7 +78,7 @@ def test_cli_closes_desk_in_finally():
 
 def test_no_pending_task_noise_in_source():
     """退出路径必须有 close（`Task was destroyed` 噪音的根因 ✗）"""
-    app = _read('minibt/desk/app.py')
+    app = legacy_app_source()
     assert 'def close(self) -> None:' in app
     assert 'self.close()          # 关 tqsdk / futu 的 api' in app
     assert 'if getattr(self, \'_closed\', False):\n            return' in app

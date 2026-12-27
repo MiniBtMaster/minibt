@@ -114,7 +114,7 @@ def test_live_paths_register_and_execute_trading_advances():
     assert '预留，实盘止损需单独处理' not in src, '旧 docstring 没更新 ✗'
 
     start = src.index('def _execute_live_trading')
-    body = src[start:start + 2200]
+    body = src[start:start + 8000]
     assert 'self._advance_live_stops()' in body
     # 时机与回测一致：step() 之后 ✓
     assert body.index('self.step()') < body.index('self._advance_live_stops()')

@@ -320,7 +320,9 @@ def test_macro_pushes_cache_first(monkeypatch):
     block = app.split('def _on_info_macro(', 1)[1].split(
         'def _on_info_symbol(', 1)[0]
     # 先推缓存 / 只在过期或手动刷新时才抓（以前每次都抓 → 慢 ✗）
-    assert "data = _info.macro(names or None, limit=limit)" in block
+    # ★ 2026-12-26：第一次改成 `spawn=False` 的 peek（先看缺哪几条再分波抓）
+    assert "data = _info.macro(names or None, limit=limit, spawn=False)" \
+        in block
     assert "if not (refresh or data.get('stale')):" in block
     page = (JSLIB / 'info-page.ts').read_text(encoding='utf-8')
     assert 'const merged = new Map<string, Record<string, unknown>>();' in page

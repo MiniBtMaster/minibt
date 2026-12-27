@@ -1,0 +1,14 @@
+{
+  "id": "feed.example",
+  "type": "data",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "entry": "example_plugin:Feed",
+  "permissions": [
+    "network"
+  ],
+  "capabilities": {
+    "kind": "example",
+    "supports_trade": false
+  }
+}

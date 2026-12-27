@@ -18,6 +18,7 @@ import pytest
 
 from minibt import signals as S
 from minibt.desk import ta, tools, user_prefs
+from desk_source import legacy_app_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 JSLIB = ROOT / 'jslib' / 'src' / 'desk'
@@ -190,12 +191,17 @@ def test_desk_ta_tool_actions():
 
 
 def test_app_registers_ta_commands():
-    app = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from minibt.desk import command_table
+
+    app = legacy_app_source()
     for name in ('ta_options', 'ta_snapshot', 'ta_template'):
-        assert f"'{name}': self._on_{name}" in app
+        assert command_table.SPECS.get(name) == f'_on_{name}'
+        assert f'def _on_{name}(' in app
     # 标的页技术分析走自定义模板（没有模板 = 内置默认 ✓）
-    block = app.split('def _symbol_widgets(', 1)[1].split(
-        '    def _strategy_frame(', 1)[0]
+    info = (ROOT / 'minibt' / 'desk' / 'commands_info.py').read_text(
+        encoding='utf-8')
+    block = info.split('def _symbol_widgets(', 1)[1].split(
+        '\n    def ', 1)[0]
     assert 'ta.snapshot(frame)' in block
 
 

@@ -69,7 +69,6 @@ def test_documents_keep_full_text_after_incremental_change(service, tmp_path):
     path.write_text('from minibt import *\n\nclass Foo(BtIndicator):\n    pass\n',
                     encoding='utf-8')
     uri = lsp._path_to_uri(str(path))
-    conn = object()
     # didOpen
     service._documents[uri] = {'text': path.read_text(encoding='utf-8'),
                                'path': str(path)}

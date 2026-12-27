@@ -1,266 +1,188 @@
-# minibt 发布手册（1.4.0）
+# 发布 `pylightcharts`（维护者手册）
 
-本手册只针对 **minibt Python 包**。仓库根 = 项目根，Python 包在 `minibt/` 子目录；
-发布资料放在仓库根，不需要回到上一层目录查找。
+一次完整发布 = 下面 8 步，全程约 15 分钟。`main`/`master` 上的
+CI（`.github/workflows/ci.yml`）会替你校验其中的第 3、4、5、6 步。
 
-## 0. 前置条件
+> 只在**干净的工作区**发布：`git status` 除了本次要提交的内容外应当为空。
 
-> **配套前端**：`minibt 1.4.0` ↔ **`pylightcharts 0.2.4`**（`desk.js?v=95328d00`）。
-> 0.2.4 起前端下单 / 平仓 / 撤单会带「页 + 格」→ 同合约多页 + 多账户不串；
-> 依赖下限已是 `pylightcharts>=0.2.4`，**别用更旧的前端发 1.4.0**（实盘单会落到模拟账户 ✗）。
-
-
-- Python **3.12 / 3.13**（每个 minor 各需一份解释器 + 一份 wheel）
-  ⚠ **3.14 暂缓**（2026-11-22）：代码层已适配，但 `pandas-ta` 锁
-  `numba==0.61.2`（无 cp314 轮子）、`kand` / `tulip-rs` / `vector-ta` /
-  `tulipy` 也无 cp314 轮子 → `pip install` 会解析失败。
-  上游就绪后：把 `pyproject.toml` 的 `requires-python` 改回 `>=3.12`、
-  加回 `Programming Language :: Python :: 3.14`，再按同样流程补一份 wheel ✓
-- 已安装 `build`、`twine`、`Cython>=3.1.3`、`numpy>=2.2.6`
-- Windows 构建 wheel 需要 MSVC Build Tools；否则只能构建纯 Python 回退包
-- 有 C 编译器时，`setup.py` 会在构建阶段编译以下扩展：
-  `backtest_engine` / `backtrader_from_signals` /
-  `backtrader_pair_from_signals` / `signal_profit` / `zigzag.core`
-
-### 为什么要按版本各打一份
-
-`.pyd` / `.so` 是 **CPython C-API 扩展**，ABI 跟着 `cpXYZ` 走：3.13 加载
-`signal_profit.cp312-win_amd64.pyd` 会直接报
-`Module use of python312.dll conflicts with this version of Python`。
-所以 3 个 minor → 3 个 wheel：
-
-```
-minibt-1.3.x-cp312-cp312-win_amd64.whl
-minibt-1.3.x-cp313-cp313-win_amd64.whl
-```
-
-**没编扩展也能用**（纯 Python 兜底）：
-
-| 扩展 | 没编时 |
-| --- | --- |
-| `zigzag.core` | 自动走 `zigzag/core.py`（纯 Python，与 Cython 逐值一致）|
-| `signal_profit` | 自动走 `cython_functions/signal_profit_fallback.py` |
-| `backtrader_from_signals` / `backtrader_pair_from_signals` | 抛可读 `RuntimeError`，提示 `python setup.py build_ext --inplace` |
-
-统一入口是 `minibt.cython_functions.load()`（不要写裸
-`from ..cython_functions.xxx import yyy`）。
-
-工作区应当只包含本次发布要提交的内容：
-
-```bash
-git status --short
-```
-
-> `build/`、`dist/`、`*.egg-info/` 都是构建产物，不提交。
-
-## 1. 版本号（三处一致）
+## 1. 版本号（三处必须一致）
 
 | 文件 | 位置 |
 | --- | --- |
-| `pyproject.toml` | `version = "1.4.0"`（+ `pylightcharts>=0.2.4`） |
-| `minibt/__init__.py` | `版本信息: v1.4.0`、`__version__`、`__version_info__` |
-| `README.md` | 版本徽章 `version-1.4.0-green` + `v1.4.0 更新亮点` |
+| `pyproject.toml` | `version = "x.y.z"` |
+| `pylightcharts/__init__.py` | 模块 docstring 里的 `- Version: x.y.z` |
+| `pylightcharts/__init__.py` | `__version__` **和** `__version_info__` |
 
-自动检查：
+`tests/test_packaging.py::test_version_is_consistent` 会强制这三处一致：
 
 ```bash
-python -m pytest tests/test_minibt_packaging.py::test_version_consistent_across_package_files -q
+python -m pytest tests/test_packaging.py -q
 ```
 
-## 2. 打包前资料
+## 2. 写 changelog
 
-确认以下文件已更新：
+`docs/changelog.md` 顶部加一节（Keep a Changelog 风格：`Added` /
+`Changed` / `Fixed` / `Notes`，再补发布当天的日期）：
 
-- `CHANGELOG.md` —— 本次版本条目
-- `RELEASE_NOTES.md` —— 可直接发布的说明
-- `README.md` —— 安装、快速开始、更新亮点
-- `requirements.txt` —— 与 `pyproject.toml` 的依赖集合一致
-- `MANIFEST.in` —— 发布资料 / 数据 / Cython 源码进入 sdist
-
-检查依赖和包声明：
-
-```bash
-python -m pytest tests/test_minibt_packaging.py -q
+```markdown
+## [0.2.2] - 2026-11-13
 ```
 
-## 3. 完善并运行 tutorials 示例
-
-本次重点检查 `tutorials/indicators/`：
+## 3. 重新构建 JS bundle（改了 `jslib/` 才需要）
 
 ```bash
+# 也行：npm --prefix jslib run build  （PowerShell 5.1 不认 `&&` ✓）
+cd jslib
+node node_modules/rollup/dist/bin/rollup -c   # npx rollup -c 在本机可能卡住
+node scripts/postbuild.mjs                    # 拷到 pylightcharts/js/
 cd ..
-python -m pytest tests/test_minibt_packaging.py::test_tutorials_compile -q
-
-# 逐个示例（全部只使用内置数据，不需要联网 / 账号）
-for f in tutorials/indicators/*.py; do
-    python "$f" || exit 1
-done
 ```
 
-Windows PowerShell：
-
-```powershell
-Get-ChildItem tutorials/indicators/*.py | ForEach-Object {
-    python $_.FullName; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-}
-```
-
-如果终端是 GBK，先设置 UTF-8：
+产物必须**字节级**一致，否则 CI 的 `js` job 会红：
 
 ```bash
-set PYTHONIOENCODING=utf-8          # cmd
-$env:PYTHONIOENCODING = "utf-8"      # PowerShell
-export PYTHONIOENCODING=utf-8        # bash
+git diff --exit-code -- pylightcharts/js      # 提交后应当没有输出
 ```
 
-说明：`14_shared_pane.py` 会打开图表窗口；其余示例以打印结果为主。
-
-## 4. 构建
-
-> ⚠ 每个 Python 小版本各跑一次（当前 3.12 / 3.13；3.14 待上游依赖），各自产出对应
-> `cp31x` 的 wheel；别拿 3.12 的产物改名冒充 3.13 ✗
+## 4. 重新生成 API 文档
 
 ```bash
-rm -rf build dist minibt.egg-info        # bash
-# Windows: rmdir /s /q build dist minibt.egg-info
-python -m build        # 同时生成 wheel + sdist（推荐）
+python scripts/gen_api_docs.py                # 更新 docs/api.md
 ```
 
-只打其中一种：
+CI 会重跑一遍并比对：`docs/api.md` 过期就报错。
+
+## 5. 全量测试
 
 ```bash
-python -m build --wheel
-python -m build --sdist
+python -m pytest tests -q                     # 应为 0 failed
 ```
 
-三个版本一起打（本机脚本）：
+需要 `minibt` / `miniqt` / `tutorials` 源码的测试会自动 skip，
+所以 CI（只装本包）也能全绿。
+
+## 6. 构建并检查产物
 
 ```bash
-for py in py -3.12 py -3.13; do   # 3.14 待 pandas-ta / kand / vector-ta 出 cp314 轮子
-    $py -m pip install -U "Cython>=3.1.3" numpy setuptools wheel build
-    $py -m build --wheel --outdir dist/$($py -c "import sys;print('cp%d%d'%sys.version_info[:2])")
-done
+rm -rf dist build pylightcharts.egg-info
+python -m build                               # wheel + sdist
 ```
 
-> sdist 必须包含 `cython_functions/*.pyx` 与 `zigzag/*.pyx`，否则从 sdist
-> 再构建 wheel 会报 `doesn't match any files`。`MANIFEST.in` 的路径是相对
-> `minibt/` 子目录写的（路径要带 `minibt/` 前缀）。
-
-没有编译环境时可以临时跳过 Cython（不建议用于正式发布）：
+* **wheel**：只装 `pylightcharts/` + `pylightcharts/js/{bundle,lightweight-charts}.js`
+  + `index.html` + `styles.css` + `licenses/{LICENSE,NOTICE}`；不含 tests。
+* **sdist**：完整源码树（`MANIFEST.in`：`examples/`、`scripts/`、`docs/`、
+  `tests/`、`jslib/`、`requirements.txt`……），解压后可以直接
+  `pytest tests -q` 跑通 —— 这样打包发行版/离线环境的人不用回仓库。
+* 两个产物都不应包含 `minibt/`、`tutorials/`、`minibt_docs/`、`_diag_*.py`、
+  `node_modules/` 或任何凭据 —— 用脚本检查（CI 也会跑）：
 
 ```bash
-MINIBT_NO_CYTHON=1 python -m build --wheel
+python scripts/check_sdist.py
 ```
 
-构建时 `setup.py` 会自动复位 `LocalDatas` 索引，只保留包内基础数据，
-避免把本机 `~/.minibt/datas` 的私人数据名写进 wheel。
-
-## 5. 检查产物
+真实设备复测后（WebView2 / QtWebEngine 客户端 + 服务端探针快照），检查性能基线：
 
 ```bash
-python -m twine check dist/*
-
-python - <<'PY'
-import pathlib, zipfile
-wheel = next(pathlib.Path('dist').glob('minibt-1.4.0-cp3*.whl'))
-with zipfile.ZipFile(wheel) as z:
-    names = set(z.namelist())
-required = {
-    'minibt/__init__.py',
-    'minibt/bt.py',
-    'minibt/data/utils.py',
-    'minibt/data/test',
-    'minibt/cython_functions/backtest_engine',
-    'minibt/cython_functions/backtrader_from_signals',
-    'minibt/cython_functions/backtrader_pair_from_signals',
-    'minibt/cython_functions/signal_profit',
-    'minibt/cython_functions/signal_profit_fallback.py',
-    'minibt/zigzag/core',
-    'minibt/zigzag/core.py',        # 纯 Python 兜底（没有 pyd 也能用）✓
-    'minibt/cython_functions/__init__.py',  # load() 统一入口
-}
-missing = [name for name in required
-           if not any(n == name or n.startswith(name + '.')
-                      or n.startswith(name + '/')
-                      for n in names)]
-assert not missing, missing
-forbidden = [n for n in names if n.startswith(('tests/', 'tutorials/',
-                                               'minibt_docs/', 'build/'))]
-assert not forbidden, forbidden
-print('wheel OK:', wheel, len(names), 'paths')
-PY
+python scripts/check_perf_baseline.py
 ```
 
-**sdist 资料新鲜度**（打完包后又改了 `CHANGELOG.md` / `RELEASE_NOTES.md` /
-`README.md` 就会过期 ✗）：
+任何红线失败返回 1；复测确认无退化可用 `--write` 刷新固定基线，
+`--fail-on-regression` 可把「比旧基线变慢」也作为失败条件。
+
+真实桌面复测建议走多次运行取中位数（至少 2 次全部通过红线才覆盖快照）：
 
 ```bash
-cd ..   # 回到仓库根（脚本在根的 scripts/ 下）
-python scripts/check_dist_fresh.py dist/minibt-x.y.z.tar.gz
+python _ab_shell/run_client_probe_stable.py --runs 3 --min-pass 2 --refresh-baseline
 ```
 
-轮子应包含：
-
-- 全部 Python 包（含 `minibt.desk` / `minibt.indicators` / `minibt.strategy` …）
-- `minibt.cython_functions.*` 与 `minibt.zigzag.core` 的 `.pyd` / `.so`
-- `minibt/data/*.csv`、`*.ini`、`*.png`、`data/test/*.csv`
-- `minibt/strategy/*.js`
-
-轮子不应包含：`tests/`、`tutorials/`、`minibt_docs/`、`build/`、本机日志、
-`__pycache__`、私人数据 CSV。
-
-## 6. 干净环境验证
+产物校验和与发布附注（发布前 / CI 都会跑）：
 
 ```bash
-python -m venv /tmp/minibt-verify --system-site-packages
-/tmp/minibt-verify/bin/python -m pip install --no-deps \
-    dist/minibt-1.4.0-*.whl
-/tmp/minibt-verify/bin/python - <<'PY'
-import minibt
-from minibt import Bt, LocalDatas, Strategy
-print(minibt.__version__, len(LocalDatas.test.kline))
-PY
+python scripts/check_sdist.py                    # sdist + wheel 内容校验
+python scripts/release_notes.py --dist dist --out dist/RELEASE_NOTES.md
+python scripts/check_dist_fresh.py dist/pylightcharts-x.y.z.tar.gz
 ```
 
-Windows 使用 `.venv-verify\Scripts\python.exe`。
+`release_notes.py` 会自动合并 `dist/RELEASE_<版本>.md` 里的 `## Highlights` 段落
+（也可用 `--highlights` 指定文件）；缺失时只生成产物表。
 
-重点确认：
+### 可选：发版前真实桌面性能复测
 
-- `minibt.__version__ == "1.4.0"`
-- `LocalDatas.test.kline` 能加载
-- `python -m minibt.cli --help` 或 `minibt --help` 不报错
+如果本次改动涉及图表渲染 / 多格布局 / 指标层，建议发版前在桌面环境刷新稳态基线：
 
-## 7. 提交与打 tag
+```bash
+python _ab_shell/run_client_probe_stable.py --runs 3 --min-pass 2 --refresh-baseline
+python scripts/check_perf_baseline.py --quiet
+```
 
-在 minibt 独立仓库根目录：
+未满足「至少 2 次全部通过红线」时不会覆盖已有基线（返回 1）。
+
+**打完之后再改资料 = sdist 过期**（`docs/changelog.md` / `README.md` /
+`CHANGELOG` 都在 sdist 里）。收工前跑一次逐字节比对：
+
+```bash
+python scripts/check_dist_fresh.py dist/pylightcharts-x.y.z.tar.gz
+```
+
+它会把 sdist 里每个文件和工作区比一遍（`PKG-INFO` / `egg-info` 这类构建
+生成物自动跳过）；报「内容已过期」就重新 `python -m build`。
+
+```bash
+# 干净环境装 wheel 再 import（CI 的 package job 也会做）
+python -m venv /tmp/verify && /tmp/verify/bin/pip install dist/*.whl
+/tmp/verify/bin/python -c "import pylightcharts; print(pylightcharts.__version__)"
+```
+
+## 7. 提交并打 tag
 
 ```bash
 git add -A
-git commit -m "Release minibt 1.4.0"
-git tag -a v1.4.0 -m "minibt 1.4.0"
+git commit -m "Release 0.2.2"
+git tag -a v0.2.2 -m "pylightcharts 0.2.2"
 git push origin master --tags
 ```
-
-如果当前工作区是 `pylightcharts` 的 monorepo，只在对应子仓库 / 子目录打
-`minibt-v1.4.0`，不要误提交根目录其他包的构建产物。
 
 ## 8. 上传 PyPI
 
 ```bash
 python -m pip install --upgrade twine
-python -m twine check dist/*
-python -m twine upload dist/*
+python -m twine check dist/*.whl dist/*.tar.gz
+python -m twine upload dist/*.whl dist/*.tar.gz   # 需要 PyPI API token
 ```
 
-需要 PyPI API token；上传前再确认 `dist/` 里只有本次的 1.4.0 产物。
+发布附件（GitHub Release / 分发包）应包含：
 
-## 发布前最后检查
+- `dist/pylightcharts-x.y.z-py3-none-any.whl`
+- `dist/pylightcharts-x.y.z.tar.gz`
+- `dist/SHA256SUMS.txt`
+- `dist/RELEASE_NOTES.md`（由 `scripts/release_notes.py` 生成）
 
-- [ ] `pyproject.toml` / `__init__.py` / `README.md` 都是 1.4.0
-- [ ] `CHANGELOG.md` / `RELEASE_NOTES.md` 已写本次版本
-- [ ] `requirements.txt` 与 `pyproject.toml` 一致
-- [ ] `tutorials/indicators/*.py` 全部运行通过
-- [ ] `python -m pytest tests/test_minibt_packaging.py -q` 通过
-- [ ] wheel 内没有 `tests/` / `tutorials/` / `minibt_docs/` / 私人数据
-- [ ] 干净环境安装 wheel 后能 `import minibt`
-- [ ] 没有把 `build/`、`dist/`、`*.egg-info/`、`__pycache__` 提交
+建议直接使用一键准备脚本（打包 → 校验和 → 附注 → 校验）：
+
+```bash
+python scripts/prepare_release.py
+# 只校验现有 dist：
+python scripts/prepare_release.py --skip-build
+# 额外运行 twine 校验 / gpg 签名 + 验签：
+python scripts/prepare_release.py --twine-check --sign --verify-sign --gpg-key <key>
+# 只检查版本一致性（CI package job 也会跑）：
+python scripts/prepare_release.py --check-version --quiet
+```
+
+`prepare_release.py` 会检查 `pyproject.toml` 版本、`docs/changelog.md`
+最新条目与 `dist` 产物文件名三者一致；`--twine-check` 运行
+`python -m twine check`，`--sign` 用 gpg 为 `dist/SHA256SUMS.txt` 生成
+`.asc` 签名，`--verify-sign` 再执行 `gpg --verify` 校验（需要本机安装 gpg）。
+
+## 发布前最后确认（容易忘）
+
+- 根目录的 `cci.py`、`example_realtime.py` 里有**真实天勤账号**，它们
+  是**未跟踪**文件：不要 `git add -A` 时误加（`.gitignore` 也没忽略它们，
+  提交前先 `git status` 看一眼）。
+- `git add -A` 会不会带进 `_diag_*.py` / `_*.png`（已被 `.gitignore` 忽略，
+  但新名字未必）？
+- `pylightcharts/js/*` 是否已提交（`include-package-data` 靠它）。
+- `README.md` 的「非 LWC 原生 API」清单、`README.zh-CN.md`、
+  `docs/`、`docs/changelog.md` 四者描述是否一致。
+- `python scripts/gen_api_docs.py` 生成的 `docs/api.md` 是否已提交
+  （新增了公开方法却忘了重跑，CI 的 `docs` job 会红）。

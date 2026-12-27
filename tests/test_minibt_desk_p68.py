@@ -34,7 +34,9 @@ def test_local_chart_has_editor():
     assert 'this.dock.onToggleMaximize = () => this.toggleDockMaximize();' in local
     assert 'toggleDockMaximize(force?: boolean): boolean' in local
     assert 'private _ensureDockSplitter(): void' in local
-    assert "'交易/编辑器'" in local
+    # ★ 「交易 / 编辑器」按钮已统一放到图表底栏（「全部」右边）✓
+    bar = (DESK_TS / 'chart-bottom-bar.ts').read_text(encoding='utf-8')
+    assert '交易 / 编辑器' in bar
     # 编辑器知道自己是本地图表（加到图表走 local_add_indicator ✓）
     assert 'local: true,' in local
     assert 'symbolForCell(' in local

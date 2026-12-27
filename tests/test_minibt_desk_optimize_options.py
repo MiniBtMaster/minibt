@@ -270,7 +270,7 @@ def test_frontend_has_weight_and_option_controls():
     restart = restart.split('private _renderOptimization', 1)[0]
     for marker in ('metrics, weights', 'options,', 'param_space: paramSpace'):
         assert marker in restart, marker
-    css = _read(JSLIB / 'desk.css')
+    css = (_read(JSLIB / 'desk.css') + _read(JSLIB / 'desk-pages.css'))
     for selector in ('.desk-strategy-opt-settings', '.desk-opt-param-row',
                      '.desk-opt-param-del', '.desk-opt-dash'):
         assert selector in css, selector

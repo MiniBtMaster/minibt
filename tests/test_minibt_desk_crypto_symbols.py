@@ -82,8 +82,9 @@ def test_pick_feed_routes_crypto_and_does_not_fall_back_to_futures():
     assert pick_feed([futures, stocks], 'BINANCE.BTCUSDT') is None
     # 股票没连也不退回期货 ✓
     assert pick_feed([futures], 'SSE.600000') is None
-    # 未知前缀仍走旧兜底 ✓
-    assert pick_feed([stocks], 'CACHED.1') is stocks
+    # 未知前缀仍走旧兜底（但只兜底期货系，不再拿股票源顶期货）✓
+    assert pick_feed([futures], 'CACHED.1') is futures
+    assert pick_feed([stocks], 'CACHED.1') is None
 
 
 def test_known_exchanges_includes_crypto():

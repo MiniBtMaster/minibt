@@ -354,3 +354,148 @@ def test_ai_backend_still_available_for_pi():
     assert hasattr(agent, 'start_run')
     app = legacy_app_source()
     assert "'pi_sessions': self._on_pi_sessions" in app
+
+
+# ------------------------------------------------------------ ⑥ 长任务内存保护
+def test_compact_tool_args_truncates_large_arguments():
+    """工具参数事件不能把整份 200KB 写文件内容塞进前端 DOM / 内存 ✓"""
+    args = agent.compact_tool_args({'path': 'a.py', 'content': 'x' * 50000})
+    assert args['path'] == 'a.py'
+    assert len(args['content']) <= 2001
+    assert args['content'].endswith('…')
+    huge = agent.compact_tool_args(
+        {'items': ['y' * 5000 for _ in range(20)]})
+    assert len(json.dumps(huge, ensure_ascii=False)) <= 12100
+
+
+def test_agent_run_prepares_context_every_tool_turn(monkeypatch):
+    """工具轮数无限制时每轮都要重新检查上下文（不能只进循环前检查一次）✓"""
+    calls = []
+
+    def fake_chat(config, messages, on_delta=None, on_thinking=None,
+                  tools=None, timeout=180.0, max_tokens=None,
+                  temperature=0.2, should_stop=None):
+        calls.append(len(messages))
+        if len(calls) == 1:
+            return {
+                'ok': True, 'content': '', 'thinking': '', 'usage': {},
+                'tool_calls': [{'id': 'c1', 'name': 'list_dir',
+                                'arguments': '{}'}],
+            }
+        return {'ok': True, 'content': 'done', 'thinking': '',
+                'usage': {}, 'tool_calls': []}
+
+    monkeypatch.setattr(agent, 'chat_once', fake_chat)
+    monkeypatch.setattr(agent, 'run_tool', lambda *args, **kwargs: 'ok')
+    desk = _desk()
+    session = agent.create_session('', 't')
+    run = agent.AgentRun(desk, session,
+                         {'model': 'x', 'turns': 4, 'maxOutput': 8000}, 'hi')
+    prepared = []
+    original = run.prepare_context
+
+    def spy(messages):
+        prepared.append([str(item.get('role')) for item in messages])
+        return original(messages)
+
+    monkeypatch.setattr(run, 'prepare_context', spy)
+    run.run()
+    assert len(calls) == 2
+    assert len(prepared) >= 2
+    # 每轮 prepare_context 只处理正文消息（system 由 with_system 重新加）✓
+    assert all('system' not in roles for roles in prepared)
+
+
+def test_flush_outbox_coalesces_streaming_deltas(tmp_path):
+    """后台线程连续 delta/thinking 合并成一条补丁（减少 runJavaScript 次数）✓"""
+    desk = _desk(str(tmp_path))
+    desk.sent.clear()
+    desk._booted = True
+    desk._outbox = [
+        {'type': 'pi_event', 'id': 's1', 'event': 'delta', 'text': '你'},
+        {'type': 'pi_event', 'id': 's1', 'event': 'delta', 'text': '好'},
+        {'type': 'pi_event', 'id': 's1', 'event': 'thinking', 'text': '想'},
+        {'type': 'pi_event', 'id': 's1', 'event': 'thinking', 'text': '一下'},
+        {'type': 'pi_event', 'id': 's1', 'event': 'tool', 'name': 'read_file',
+         'args': {'path': 'a.py'}},
+    ]
+    desk.flush_outbox()
+    rows = _all(desk)
+    assert [row.get('event') for row in rows] == [
+        'delta', 'thinking', 'tool']
+    assert rows[0]['text'] == '你好'
+    assert rows[1]['text'] == '想一下'
+
+
+def test_agent_run_append_during_final_answer_continues_round(monkeypatch):
+    """执行中「追加发送」：当前回答没有工具调用也要把追加消息带进下一轮 ✓"""
+    calls = []
+    holder = {}
+
+    def fake_chat(config, messages, on_delta=None, on_thinking=None,
+                  tools=None, timeout=180.0, max_tokens=None,
+                  temperature=0.2, should_stop=None):
+        calls.append([str(m.get('role')) + ':' + str(m.get('content') or '')
+                      for m in messages])
+        if len(calls) == 1:
+            assert holder['run'].append_user('追加的消息')
+            return {'ok': True, 'content': '第一次回答', 'thinking': '',
+                    'usage': {}, 'tool_calls': []}
+        return {'ok': True, 'content': '第二次回答', 'thinking': '',
+                'usage': {}, 'tool_calls': []}
+
+    monkeypatch.setattr(agent, 'chat_once', fake_chat)
+    desk = _desk()
+    session = agent.create_session('', 't')
+    run = agent.AgentRun(desk, session, {'model': 'x', 'turns': 4}, 'hi')
+    holder['run'] = run
+    run.run()
+    assert len(calls) == 2
+    assert any('user:追加的消息' in row for row in calls[1])
+    events = _events(desk)
+    assert any(row.get('event') == 'user'
+               and row.get('text') == '追加的消息' for row in events)
+    assert any(row.get('event') == 'assistant'
+               and row.get('text') == '第二次回答' for row in events)
+
+
+def test_final_context_percent_matches_reopened_session(monkeypatch):
+    """运行结束 / 重开会话的上下文百分比必须一致（同一套消息 + 固定开销）✓"""
+    desk = _desk()
+    session = agent.create_session('', 'ctx')
+    session['options'] = {'model': 'x'}
+    session['messages'] = [
+        {'role': 'user' if i % 2 == 0 else 'assistant',
+         'content': ('内容' * 20) + str(i)}
+        for i in range(430)
+    ]
+    agent.save_session(session)
+    monkeypatch.setattr(desk, '_ai_config',
+                        lambda payload=None: {'model': 'x', 'window': 128000})
+    monkeypatch.setattr(desk, '_pi_limits_hint',
+                        lambda: {'window': 0, 'modelWindow': 0, 'model': ''})
+
+    def fake_chat(config, messages, on_delta=None, on_thinking=None,
+                  tools=None, timeout=180.0, max_tokens=None,
+                  temperature=0.2, should_stop=None):
+        return {
+            'ok': True, 'content': '最终回答', 'thinking': '',
+            'tool_calls': [],
+            'usage': {'prompt_tokens': 1000, 'completion_tokens': 12,
+                      'total_tokens': 1012},
+        }
+
+    monkeypatch.setattr(agent, 'chat_once', fake_chat)
+    run = agent.AgentRun(desk, session,
+                         {'model': 'x', 'window': 128000, 'turns': 4}, 'hi')
+    run.run()
+    events = _events(desk)
+    usage_events = [row for row in events if row.get('event') == 'usage']
+    assert usage_events, '结束时要补推一次最终上下文用量'
+    final = usage_events[-1]
+    stored = agent.load_session(session['id'])
+    payload = desk._pi_session_payload(stored)
+    assert final['context'] == payload['context']
+    assert final['window'] == payload['window']
+    assert final['percent'] == payload['percent']
+    assert 'context_overhead' in (stored.get('usage') or {})

@@ -21,6 +21,7 @@
 import pathlib
 
 import pytest
+from desk_source import legacy_app_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -145,6 +146,6 @@ def test_source_guards_for_field_priority():
     assert "SHORT_AVG = ('position_price_short', 'open_price_short')" in text
     assert "LONG_PRICE = ('open_price_long', 'position_price_long')" in text
     assert "SHORT_PRICE = ('open_price_short', 'position_price_short')" in text
-    app = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    app = legacy_app_source()
     assert "('position_price_short', 'open_price_short')" in app
     assert "('open_price_short', 'position_price_short')" not in app

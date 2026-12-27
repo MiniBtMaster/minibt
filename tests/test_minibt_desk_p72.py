@@ -100,7 +100,8 @@ def test_replay_enter_and_exit_positions(tmp_path, monkeypatch):
     desk._push_sim_position(symbol)
     assert _positions(desk)[-1]['long']['volume'] == 1.0
 
-    source = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    source = legacy_app_source()
     start = source.index('    def _on_replay_exit')
     # ★ 2026-11-21：退出回放先"按当前收盘价平仓" → 函数变长了，窗口放大
     block = source[start:start + 4000]
@@ -135,7 +136,7 @@ def test_frontend_routes_position_to_local_chart():
 
 def test_local_page_supports_position_line():
     local = (DESK_TS / 'local-chart-page.ts').read_text(encoding='utf-8')
-    assert 'private positionLineVisible = true;' in local
+    assert '_cellSnapshot(cell).positionLine' in local
     assert 'setPosition(payload: { long?: PosSide | null; short?: PosSide | null }' in local
     assert 'desk-pos-badge' in local
     assert 'private _addPositionBadge(' in local

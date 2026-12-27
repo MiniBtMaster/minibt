@@ -77,3 +77,33 @@ def test_single_row_scan_is_unknown():
     table = ScanTable(pd.DataFrame({'a': [1], 'sharpe': [1.0]}),
                       param_cols=['a'], objective='sharpe')
     assert table.plateau()['verdict'] == 'unknown'
+
+
+def test_grid_and_expand_cell():
+    frame = _grid(lambda a, b: 1.0 - 0.05 * (abs(a - 2) + abs(b - 2)))
+    table = ScanTable(frame, param_cols=['length1', 'length2'],
+                      objective='sharpe')
+    grid = table.grid()
+    assert grid['x'] == 'length1' and grid['y'] == 'length2'
+    assert grid['xs'] == [0, 1, 2, 3, 4]
+    assert grid['ys'] == [0, 1, 2, 3, 4]
+    assert grid['best_params'] == {'length1': 2, 'length2': 2}
+    assert grid['best_index'] == 12
+    assert grid['values'][2][2] == pytest.approx(1.0)
+    assert len(grid['cells']) == 25
+    cell = table.expand(index=12)
+    assert cell['params'] == {'length1': 2, 'length2': 2}
+    assert cell['rank'] == 1
+    assert cell['metrics']['sharpe'] == pytest.approx(1.0)
+    assert cell['neighbor_count'] == 8
+    by_params = table.expand(params={'length1': 2, 'length2': 2})
+    assert by_params['index'] == 12
+    with pytest.raises(ValueError, match='找不到'):
+        table.expand(params={'length1': 99, 'length2': 2})
+    single = ScanTable(pd.DataFrame({
+        'a': [1, 2, 3], 'sharpe': [1.0, 2.0, 3.0]}),
+        param_cols=['a'], objective='sharpe')
+    single_grid = single.grid()
+    assert single_grid['y'] is None
+    assert single_grid['xs'] == [1, 2, 3]
+    assert single_grid['values'][0] == [1.0, 2.0, 3.0]

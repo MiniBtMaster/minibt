@@ -13,11 +13,12 @@
 from __future__ import annotations
 
 import pathlib
+from desk_source import legacy_app_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CHART = (ROOT / 'jslib' / 'src' / 'desk' / 'chart-page.ts').read_text(encoding='utf-8')
 APP_TS = (ROOT / 'jslib' / 'src' / 'desk' / 'app.ts').read_text(encoding='utf-8')
-APP_PY = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+APP_PY = legacy_app_source()
 
 
 def test_backend_sends_cell_symbol_for_orders():

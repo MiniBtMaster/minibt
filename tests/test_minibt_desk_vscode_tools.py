@@ -39,7 +39,7 @@ def fake_desk(monkeypatch, tmp_path):
 def test_tools_are_registered():
     assert 'desk_pi' in desk_tools.NAMES
     assert 'desk_vscode' in desk_tools.NAMES
-    assert len(desk_tools.NAMES) == 75
+    assert len(desk_tools.NAMES) == 80
     # 只读白名单 + 核心工具组里都有（VS Code / Copilot 默认就能看到 ✓）
     assert 'desk_pi' in desk_tools.READONLY
     assert 'desk_vscode' in desk_tools.CORE_TOOLS
@@ -173,7 +173,6 @@ def test_pi_events_ring_buffer(fake_desk):
     from minibt.desk.app import Desk
 
     # 拿一个最小可用的 push 实现（Desk 的 `_record_pi_event` 是纯 Python ✓）
-    tmp = {}
     class Recorder:
         _record_pi_event = Desk._record_pi_event
         PI_EVENT_KEEP = Desk.PI_EVENT_KEEP

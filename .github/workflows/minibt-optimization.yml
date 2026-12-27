@@ -1,0 +1,158 @@
+name: minibt optimization guardrails
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'minibt/**'
+      - 'tests/test_minibt_*.py'
+      - 'scripts/freeze_golden.py'
+      - 'scripts/check_minibt_baselines.py'
+      - 'scripts/run_fast_tests.py'
+      - 'benchmarks/**'
+  pull_request:
+    paths:
+      - 'minibt/**'
+      - 'tests/test_minibt_*.py'
+      - 'scripts/freeze_golden.py'
+      - 'scripts/check_minibt_baselines.py'
+      - 'scripts/run_fast_tests.py'
+      - 'benchmarks/**'
+
+jobs:
+  p0-guardrails:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install minibt (editable, no build isolation for Cython speed)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest
+          python -m pip install -e ./minibt
+      - name: Fast test subset (architecture + P0/P1 contracts + golden)
+        run: python scripts/run_fast_tests.py
+      - name: Governance metadata checks
+        run: |
+          python scripts/check_license_matrix.py
+          python scripts/check_install_profiles.py
+      - name: Golden results + quick benchmark redlines
+        run: python scripts/check_minibt_baselines.py --out benchmarks/current.json
+      - name: Compare quick benchmark with baseline (same-runner tolerance)
+        run: |
+          python -m minibt bench --quick --json --out benchmarks/current.json
+          python -m minibt bench --quick --baseline benchmarks/baseline.json --json >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minibt-quick-bench
+          path: benchmarks/current.json
+
+  scale-bench:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install minibt
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest
+          python -m pip install -e ./minibt
+      - name: Extended golden baseline (CCI/CMO)
+        run: python scripts/freeze_golden.py --extended
+      - name: ChartModel structure snapshots
+        run: python scripts/freeze_chart_model_snapshots.py
+      - name: P1 scale benchmarks (write JSON artifacts)
+        run: |
+          python scripts/bench_data_scale.py --rows 1000000 --out benchmarks/perf-data.json
+          python scripts/bench_backtest_scale.py --bars 1000000 \
+            --out benchmarks/perf-backtest.json \
+            --repro-out benchmarks/perf-backtest-repro.json \
+            --result-out benchmarks/perf-backtest-result.json
+          python -m minibt.cli repro show benchmarks/perf-backtest-repro.json --json >/dev/null
+          python -m minibt.cli repro verify benchmarks/perf-backtest-repro.json \
+            benchmarks/perf-backtest-result.json
+          python scripts/verify_all_repro_artifacts.py benchmarks --json
+            benchmarks/perf-signal*.json
+          python scripts/bench_signal_path.py \
+            --out benchmarks/perf-signal.json \
+            --repro-out benchmarks/perf-signal-repro.json \
+            --result-out benchmarks/perf-signal-result.json
+          python -m minibt.cli repro show benchmarks/perf-signal-repro.json --json >/dev/null
+          python -m minibt.cli repro verify benchmarks/perf-signal-repro.json benchmarks/perf-signal-result.json
+          python scripts/bench_incremental_live.py --ticks 40 --out benchmarks/perf-incremental.json
+          python scripts/bench_parallel_speedup.py --tasks 16 --workers 4 --min-warm-speedup 2.5 --out benchmarks/perf-parallel.json
+      - name: Check P1 performance budgets
+        run: |
+          python scripts/check_p1_perf_budgets.py             benchmarks/perf-data.json             benchmarks/perf-backtest.json             ''             benchmarks/perf-incremental.json             benchmarks/perf-parallel.json
+      - name: Build P3 governance report
+        run: python scripts/build_governance_report.py --benchmarks benchmarks --out benchmarks/governance-report.md
+      - name: Compare governance report with baseline
+        run: |
+          python scripts/build_governance_report.py --benchmarks benchmarks --json > benchmarks/governance-current.json
+          python scripts/compare_governance_reports.py benchmarks/governance_baseline.json benchmarks/governance-current.json --json > benchmarks/governance-diff.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minibt-nightly-perf
+          path: |
+            benchmarks/perf-*.json
+            benchmarks/perf-backtest-repro.json
+            benchmarks/perf-backtest-result.json
+            benchmarks/chart_model_snapshots.json
+            benchmarks/governance-report.md
+
+  test-baseline:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install minibt (editable)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest
+          python -m pip install -e ./minibt
+      - name: Classify full pytest failures against baseline
+        run: python scripts/classify_tests.py --run --out benchmarks/test_baseline.current.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: minibt-test-baseline
+          path: benchmarks/test_baseline.current.json
+
+  frontend-budget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build frontend and check route / longtask budgets
+        working-directory: jslib
+        run: |
+          npm ci
+          npm run build
+          node scripts/check-route-budget.mjs --json > ../benchmarks/route-budget.json
+          python ../scripts/check_route_budget_history.py --current ../benchmarks/route-budget.json --baseline ../benchmarks/route_budget_baseline.json --json > ../benchmarks/route-budget-history.json
+          node scripts/check-longtask-budget.mjs --json > ../benchmarks/client-budget.json
+          python ../scripts/check_client_budget_history.py --current ../benchmarks/client-budget.json --baseline ../benchmarks/client_budget_baseline.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desk-client-budget
+          path: |
+            benchmarks/desk_client_perf.json
+            benchmarks/client-budget.json
+            benchmarks/route-budget.json
+            benchmarks/route-budget-history.json

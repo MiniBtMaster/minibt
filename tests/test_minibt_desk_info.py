@@ -107,6 +107,27 @@ def test_fetch_calendar_normalizes_rows(monkeypatch):
     assert item['id']                            # 去重 id ✓
 
 
+def test_fetch_calendar_falls_back_to_baidu_when_ws_fails(monkeypatch):
+    calls = []
+
+    def fake_call(name, **kwargs):
+        calls.append(name)
+        if name == 'macro_calendar_ws':
+            raise providers.ProviderError('ws down')
+        return FakeFrame([{
+            '时间': '2026-12-15 20:30:00', '地区': '美国', '事件': '测试事件',
+            '今值': '1.2', '预期': '1.0', '前值': '0.9', '重要性': 3,
+        }])
+
+    monkeypatch.setattr(providers, '_call', fake_call)
+    items = providers.fetch_calendar(days=1)
+    assert calls == ['macro_calendar_ws', 'news_economic_baidu']
+    assert len(items) == 1
+    assert items[0]['time'] == '20:30'
+    assert items[0]['actual'] == '1.2'
+    assert items[0]['importance'] == 3
+
+
 def test_fetch_news_flash_and_symbol(monkeypatch):
     def fake_call(name, *args, **kwargs):
         if name == 'stock_info_global_sina':

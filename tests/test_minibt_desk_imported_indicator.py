@@ -165,12 +165,15 @@ def test_message_hints_when_nothing_can_be_added(tmp_path, monkeypatch):
 
 # --------------------------------------------------------------- 源码护栏
 def test_both_entry_points_use_the_imported_fallback():
-    app = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     assert 'def imported_indicator_entries(' in app
     # 本地图表 / 实时图表两条路径都要兜底 ✓
     assert app.count('imported_indicator_entries(module)') >= 2
     # 只认从 minibt.indicators 导入的类
-    assert "origin.startswith('minibt.indicators')" in app
+    helpers = (ROOT / 'minibt' / 'desk' / 'app_helpers.py').read_text(
+        encoding='utf-8')
+    assert "origin.startswith('minibt.indicators')" in helpers
 
 
 if __name__ == '__main__':      # pragma: no cover

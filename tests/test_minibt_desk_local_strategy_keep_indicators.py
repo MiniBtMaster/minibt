@@ -168,7 +168,8 @@ def test_adding_strategy_keeps_previous_indicators(make_desk, tmp_path):
 
 # --------------------------------------------------------------- 源码护栏
 def test_on_local_load_has_keep_indicators_switch():
-    app = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     block = app.split('    def _on_local_load(self, payload)', 1)[1]
     block = block.split('    def _on_local_add_indicator(', 1)[0]
     assert "keep_indicators" in block

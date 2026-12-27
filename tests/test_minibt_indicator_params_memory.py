@@ -15,7 +15,8 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-APP = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+from desk_source import legacy_app_source
+APP = legacy_app_source()
 PREFS = (ROOT / 'minibt' / 'desk' / 'user_prefs.py').read_text(encoding='utf-8')
 CHART = (ROOT / 'jslib' / 'src' / 'desk' / 'chart-page.ts').read_text(
     encoding='utf-8')

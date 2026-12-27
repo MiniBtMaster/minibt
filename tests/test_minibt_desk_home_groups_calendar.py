@@ -87,7 +87,7 @@ def test_group_manager_lists_all_groups_with_counts():
     assert '重命名这个分组' in source and '删除这个分组' in source
     assert "if (!row.system)" in source          # 系统分组没图标 ✓
     # 悬停才出现（CSS）
-    css = _read('jslib', 'src', 'desk', 'desk.css')
+    css = (_read('jslib', 'src', 'desk', 'desk.css') + _read('jslib', 'src', 'desk', 'desk-pages.css'))
     assert '.desk-wg-list .desk-lg-item:hover .desk-wg-icon' in css
 
 
@@ -100,6 +100,19 @@ def test_group_manager_create_rename_delete_wired():
     store = _read('jslib', 'src', 'desk', 'watch-store.ts')
     assert 'export function renameGroup' in store
     assert 'export function deleteGroup' in store
+
+
+def test_local_row_favorites_repair_and_open_entry():
+    """本地行收藏走本地收藏；在线分组整理入口与打开本地图表按钮 ✓"""
+    home = _read('jslib', 'src', 'desk', 'home-page.ts')
+    block = home.split('private _toggleFavorite(', 1)[1][:700]
+    assert 'if (this._isLocalRow(symbol))' in block
+    assert 'toggleLocalFavorite(symbol)' in block
+    assert 'storeToggleFavorite(symbol)' in block
+    assert 'data-group-repair' in home
+    assert 'repairWatchLocalNames()' in home
+    assert 'class="desk-home-local-open"' in home
+    assert '打开本地图表' in home
 
 
 def test_group_manager_refreshes_on_store_change():
@@ -140,7 +153,7 @@ def test_home_calendar_rows_layout():
     assert 'this._calendarTitle()' in block
     # 全量渲染（不 slice ✓）
     assert 'this.events.map(' in block
-    css = _read('jslib', 'src', 'desk', 'desk.css')
+    css = (_read('jslib', 'src', 'desk', 'desk.css') + _read('jslib', 'src', 'desk', 'desk-pages.css'))
     assert '.desk-home-calendar-list { max-height: 126px; overflow-y: auto;' in css
 
 
@@ -175,7 +188,7 @@ def test_watch_row_has_delete_button_right_of_star():
     row = row[:row.index('</div>`')]
     assert row.index('data-fav=') < row.index('data-watch-remove')
     assert '_removeFromCurrentGroup' in source
-    css = _read('jslib', 'src', 'desk', 'desk.css')
+    css = (_read('jslib', 'src', 'desk', 'desk.css') + _read('jslib', 'src', 'desk', 'desk-pages.css'))
     assert '.desk-home-del' in css
     # 13 列（收藏 + 删除各占一列，否则按钮会挤歪表格 ✗）
     assert '1.15fr 24px 24px;' in css
@@ -207,7 +220,7 @@ def test_group_manager_foot_buttons_single_line():
     `.desk-lg-btn` 默认 `flex: 1` → 和管理页提示文字抢宽度 → 文字换行；
     现在改成按内容撑开 + `white-space: nowrap` ✓
     """
-    css = _read('jslib', 'src', 'desk', 'desk.css')
+    css = (_read('jslib', 'src', 'desk', 'desk.css') + _read('jslib', 'src', 'desk', 'desk-pages.css'))
     at = css.index('.desk-wg .desk-lg-foot > .desk-lg-btn')
     block = css[at:at + 200]
     assert 'flex: 0 0 auto' in block
@@ -234,17 +247,18 @@ def test_recent_list_routes_local_vs_realtime():
     # 存储键升级（旧数据没有 source → 不再复用 ✓）
     assert "minibt.desk.home.recent.v2" in source
     assert 'RECENT_KEY_V1' in source
-    # 双击最近打开 → 走统一逻辑（不再是"全实时"）
-    dbl = source[source.index("addEventListener('dblclick'"):][:900]
-    assert "closest<HTMLElement>('[data-recent-row]')" in dbl
-    assert '_openRecent(' in dbl
-    # 单击最近打开也走统一逻辑 ✓
-    click = source[source.index("data-open-symbol"):][:2500]
-    assert 'open.dataset.recentRow' in click
-    assert '_openRecent(' in click
-    # 行上带类型标记 ✓
-    assert 'data-recent-row="1"' in source
-    assert 'data-recent-kind=' in source
+    # 双击处理器：自选行 → `_openSymbol`；「布局」面板行 → `_openLayoutRow` ✓
+    dbl = source[source.index("addEventListener('dblclick'"):][:1200]
+    assert "closest<HTMLElement>('[data-watch-row]')" in dbl
+    assert '_openSymbol(' in dbl
+    assert "closest<HTMLElement>('[data-layout-row]')" in dbl
+    assert '_openLayoutRow(' in dbl
+    # 「布局」面板：本地 / 实时两个页签 ✓（原来的「最近打开」面板已移除）
+    assert 'data-layout-row="1"' in source
+    assert 'data-layout-tab="local"' in source
+    assert 'data-layout-tab="realtime"' in source
+    click = source[source.index('[data-layout-tab]'):][:800]
+    assert 'setLayoutTab(' in click
 
 
 def test_recent_contract_code_guard():
@@ -272,18 +286,14 @@ def test_recent_contract_code_guard():
     assert 'cycleButton.disabled = true;' in page
 
 
-def test_local_chart_cycle_button_disabled():
-    """本地图表：**周期不可切换**（由 CSV 的 duration 决定 ✓）
-
-    截图里 `test` 页面的周期菜单能打开 → 说明那是**实时图表**页（路由错的
-    症状）。修好路由后应该落到本地图表，周期按钮就是禁用的。
-    """
+def test_local_chart_cycle_button_disabled_before_data():
+    """本地图表：数据加载前周期按钮禁用；加载后按原始周期开放 >= 它的周期 ✓"""
     page = _read('jslib', 'src', 'desk', 'local-chart-page.ts')
     at = page.index('const cycleButton = document.createElement')
     block = page[at:at + 800]
     assert 'cycleButton.disabled = true;' in block
     assert 'desk-tool-disabled' in block
-    assert '周期由数据决定（不可切换）' in block
+    assert '等待数据加载' in block
 
 
 def test_openchart_routes_local_datasets():
@@ -325,7 +335,9 @@ def test_periodic_home_update_does_not_reset_calendar():
     """
     backend = legacy_app_source()
     at = backend.index('def _refresh_home(')
-    block = backend[at:backend.index('    # ======================================================== 数据', at)]
+    # 块边界：下一个同级 `def `（以前用的「# ====== 数据」标记已经挪到前面了 ✗）
+    nxt = backend.find('\n    def ', at + 10)
+    block = backend[at:nxt if nxt > 0 else at + 4000]
     assert 'with_events=False' in block
     assert "payload['type'] = 'home_update'" in block
 

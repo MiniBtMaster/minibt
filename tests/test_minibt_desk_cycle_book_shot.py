@@ -30,7 +30,9 @@ def test_normalize_cycle_units():
     for raw, expect in ((300, 300), ('300', 300), ('300s', 300), ('5m', 300),
                         ('5分', 300), ('5分钟', 300), ('1h', 3600),
                         ('1d', 86400), ('1w', 604800), (5, 5), ('5秒', 5),
-                        (7, 0), ('abc', 0), (None, 0), ('', 0)):
+                        # ★ 天勤日线以内支持任意整数秒（17 / 120 / 3400）✓
+                        (7, 7), (17, 17), (120, 120), (3400, 3400),
+                        ('abc', 0), (None, 0), ('', 0), (0, 0)):
         assert Desk.normalize_cycle(raw) == expect, raw
     # 标签（给模型核对）
     assert Desk.cycle_label(300) == '5分'
@@ -62,18 +64,38 @@ def test_set_cycle_refuses_and_keeps_state(tmp_path):
 
     desk.feeds = [_DeadFeed()]
     missing = desk.set_cycle('SHFE.ag2612', '5m')
-    # ★ 用户 2026-11-26：首拍没有数据 = 天勤历史还在下载 → **先接受**周期，
-    #   图不动（不推空 kline），刷新节拍拿到数据再全量上图；
-    #   超时（`CYCLE_WARMUP_SECONDS`）才回退原周期 ✓
-    assert missing['ok'] is True
-    assert desk.tabs['SHFE.ag2612']['cycle'] == 300
-    assert (desk.tabs['SHFE.ag2612'].get('_cycle_wait') or {}).get(
-        'cycle') == 300
+    # ★ 取不到数据（None）→ 直接提醒并保持原周期，不进入等待、不清图 ✓
+    assert missing['ok'] is False
+    assert '无法获取' in missing['error']
+    info = desk.tabs['SHFE.ag2612']
+    assert info['cycle'] == 60 and '_cycle_wait' not in info
     # 没有任何 `reset=True` 的空 K 线补丁被推出去 ✓
     klines = [p for p in desk.sent if isinstance(p, dict)
               and p.get('type') == 'kline']
     assert klines == []
-    # 超时 → 退回原周期，绝不停在切不过去的周期上 ✓
+    # 兼容旧测试：占位表（frame 非 None 但无有效行）仍走等待 + 超时回退 ✓
+    import numpy as np
+    import pandas as pd
+
+    class _PlaceholderFeed:
+        kind = 'futures'
+
+        def available(self):
+            return True
+
+        def klines(self, symbol, cycle, length=500):
+            return pd.DataFrame({
+                'datetime': [0] * 5, 'open': [np.nan] * 5,
+                'high': [np.nan] * 5, 'low': [np.nan] * 5,
+                'close': [np.nan] * 5, 'volume': [0] * 5,
+            })
+
+    desk.feeds = [_PlaceholderFeed()]
+    missing = desk.set_cycle('SHFE.ag2612', '5m')
+    assert missing['ok'] is True
+    assert desk.tabs['SHFE.ag2612']['cycle'] == 300
+    assert (desk.tabs['SHFE.ag2612'].get('_cycle_wait') or {}).get(
+        'cycle') == 300
     info = desk.tabs['SHFE.ag2612']
     info['_cycle_wait']['at'] -= (float(desk.CYCLE_WARMUP_SECONDS) + 1.0)
     desk._watch_cycle_warmup('SHFE.ag2612', info)
@@ -102,7 +124,12 @@ def test_tool_set_cycle_reports_label_and_rejects_bad():
     assert data['ok'] is True and data['cycle'] == 300
     assert data['label'] == '5分'
     assert desk.calls == [('SHFE.ag2612', 300, 0)] or desk.calls[0][1] == 300
-    bad = json.loads(tools.call('desk_set_cycle', {'cycle': 7}, desk))
+    valid = json.loads(tools.call('desk_set_cycle', {'cycle': 17}, desk))
+    assert valid['ok'] is True and valid['cycle'] == 17
+    assert valid['label'] == '17秒'
+    big = json.loads(tools.call('desk_set_cycle', {'cycle': 3400}, desk))
+    assert big['ok'] is True and big['label'] == '3400秒'
+    bad = json.loads(tools.call('desk_set_cycle', {'cycle': 'abc'}, desk))
     assert bad['ok'] is False and '不支持' in bad['error']
     assert '5 分钟 = 300' in bad['hint']
 

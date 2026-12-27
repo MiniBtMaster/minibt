@@ -148,7 +148,9 @@ def test_connect_crypto_parses_markets_and_reconnect(monkeypatch, desk):
                              'proxy': 'http://127.0.0.1:7890', 'ttl': 2})
     assert saved['crypto'] == {'exchanges': 'binance,okx',
                                'markets': 'SPOT,UM',
-                               'proxy': 'http://127.0.0.1:7890'}
+                               'proxy': 'http://127.0.0.1:7890',
+                               'ttl': 2.0,
+                               'auto_login': False}
     kind, params = desk._connect_pending
     assert kind == 'crypto'
     assert params['markets'] == ['SPOT', 'UM']
@@ -159,6 +161,32 @@ def test_connect_crypto_parses_markets_and_reconnect(monkeypatch, desk):
     desk._on_connect_crypto({'markets': 'XXX', 'exchanges': 'nope'})
     params = desk._connect_pending[1]
     assert params['markets'] == ['SPOT'] and params['names'] == ['binance']
+
+
+def test_auto_login_crypto_on_boot(monkeypatch, desk):
+    from minibt.desk import user_prefs as prefs
+
+    monkeypatch.setattr(prefs, 'login', lambda: {'crypto': {
+        'exchanges': 'binance,okx', 'markets': 'SPOT,UM',
+        'proxy': 'http://p:1', 'ttl': 2, 'auto_login': True}})
+    saved = {}
+    monkeypatch.setattr(desk, '_login_saved',
+                        lambda kind, values: saved.update({kind: values}))
+    desk.cryptos = None
+    desk.sender = lambda script: None
+    desk._connect_pending = None
+    desk._auto_login_crypto_on_boot()
+    assert desk._connect_pending[0] == 'crypto'
+    params = desk._connect_pending[1]
+    assert params['names'] == ['binance', 'okx']
+    assert params['markets'] == ['SPOT', 'UM']
+    assert params['ttl'] == 2.0
+    assert saved['crypto']['auto_login'] is True
+    assert desk._crypto_auto_cfg['names'] == {'binance', 'okx'}
+    # 只尝试一次；失败 / 重连不会每拍重复触发 ✓
+    desk._connect_pending = None
+    desk._auto_login_crypto_on_boot()
+    assert desk._connect_pending is None
 
 
 def test_run_connect_builds_crypto_feed(monkeypatch, desk):

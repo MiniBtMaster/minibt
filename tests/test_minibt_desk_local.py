@@ -342,7 +342,8 @@ def test_local_multi_side_position_lines():
 def test_local_strategy_stop_lines_replay_is_full_and_fast():
     overlay = _read(REPO / 'minibt' / 'desk' / 'strategy_overlay.py')
     runner = _read(REPO / 'minibt' / 'desk' / 'strategy_runner.py')
-    app = _read(REPO / 'minibt' / 'desk' / 'app.py')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     assert 'replay: bool = False' in overlay
     assert 'runner.replay(frame, bars)' in overlay
     assert 'def _update_stops' in runner
@@ -394,7 +395,7 @@ def test_topbar_has_two_logo_variants():
     app = _read(JSLIB / 'app.ts')
     assert "import { deskLogo } from './logo'" in app
     assert 'desk-logo' in app and 'this.logo.innerHTML = deskLogo' in app
-    css = _read(JSLIB / 'desk.css')
+    css = (_read(JSLIB / 'desk.css') + _read(JSLIB / 'desk-pages.css'))
     assert '.desk-logo' in css
 
 
@@ -453,7 +454,7 @@ def test_account_dock_has_ticket_slot():
     dock = _read(JSLIB / 'account-dock.ts')
     assert 'ticketHost' in dock
     assert 'setTicket(element' in dock
-    css = _read(JSLIB / 'desk.css')
+    css = (_read(JSLIB / 'desk.css') + _read(JSLIB / 'desk-pages.css'))
     assert '.desk-dock-ticket' in css
     assert '.desk-local-ticket-buttons' in css
 
@@ -476,3 +477,55 @@ def test_local_cell_context_menu_uses_mouse_cell_and_title():
     assert 'this.closeCell(this.activeCell);' in page
     assert 'cellLegendTitles' in page
     assert '_updateLegendTitle(cell);' in page
+
+
+def test_local_sim_cancel_and_modify_specific_order(tmp_path):
+    """图表标签菜单：按 order_id 撤单 / 改单（本地模拟 ✓）"""
+    from minibt.desk.local_data import LocalSim
+    sim = LocalSim(initial_cash=100000.0, db_path=str(tmp_path / 'sim.db'))
+    sim.set_price('X', 100.0, 2)
+    first = sim.order('X', 'buy', 1, 90.0)
+    assert first.get('pending') is True
+    order_id = str(first['order']['id'])
+    assert sim.cancel_order(order_id, 'X') == 1
+    assert sim.pending_orders('X') == []
+
+    second = sim.order('X', 'buy', 1, 90.0)
+    old_id = str(second['order']['id'])
+    changed = sim.modify_order(old_id, 'X', 'sell', 2, 110.0, close=False)
+    assert changed.get('ok') is True
+    pending = sim.pending_orders('X')
+    assert len(pending) == 1
+    assert pending[0]["price"] == 110.0
+    assert pending[0]['side'] == '卖'
+    assert pending[0]['qty'] == 2
+
+
+def test_time_column_parses_common_csv_string_formats_without_warning(
+        tmp_path, capsys):
+    """常见 CSV 时间格式（只有日期 / 到分钟 / 带时区 / 斜杠）都能解析且不刷警告 ✓"""
+    from minibt.data.tools import _load_dataframe, clear_dataframe_cache
+    clear_dataframe_cache()
+    cases = {
+        'minute.csv': (['2026-01-01 09:00', '2026-01-01 09:01'],
+                       '2026-01-01 09:00:00'),
+        'date_only.csv': (['2010-06-29', '2010-06-30'],
+                          '2010-06-29 00:00:00'),
+        'tz_offset.csv': (['2023-05-24 21:16:00+00:00',
+                           '2023-05-24 21:17:00+00:00'],
+                          '2023-05-24 21:16:00'),
+        'slash.csv': (['2023/05/24 21:16:00', '2023/05/24 21:17:00'],
+                      '2023-05-24 21:16:00'),
+    }
+    for name, (times, first) in cases.items():
+        path = tmp_path / name
+        pd.DataFrame({
+            'datetime': times,
+            'open': [1, 2], 'high': [2, 3], 'low': [0, 1],
+            'close': [1.5, 2.5], 'volume': [10, 20],
+        }).to_csv(path, index=False)
+        frame = _load_dataframe(str(path), name)
+        assert pd.api.types.is_datetime64_any_dtype(frame['datetime'])
+        assert str(frame['datetime'].iloc[0]) == first
+    captured = capsys.readouterr()
+    assert '时间数据无法处理' not in (captured.out + captured.err)

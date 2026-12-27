@@ -108,9 +108,11 @@ def test_two_themes_and_switch():
     # 深色：鲜艳（用户 2026-12-09 要求提亮）；浅色：加深一档 ✓
     assert '--splash-accent: #22d3ee;' in html
     assert '--splash-accent: #0b7bd4;' in html
-    assert 'window.__deskSplashTheme = function (theme)' in html
+    # ★ 2026-12-26：多了第二个参数（自定义底色）→ 闪屏底也跟它走 ✓
+    assert 'window.__deskSplashTheme = function (theme, background)' in html
+    assert "bg.style.background = String(background)" in html
     app = APP_TS.open(encoding='utf-8').read()
-    assert '__deskSplashTheme?.(theme)' in app
+    assert "__deskSplashTheme?.(theme, String(vars['--desk-bg'] || ''))" in app
 
 
 def test_splash_theme_comes_from_persisted_config():

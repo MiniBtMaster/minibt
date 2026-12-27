@@ -41,7 +41,7 @@ def test_layout_splitters_are_draggable():
                 '_buildSplitters', 'desk-grid-splitter',
                 "axis: 'col' | 'row'", 'this.resize();'):
         assert key in page, key
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     for key in ('.desk-grid-splitters', '.desk-grid-splitter.col',
                 '.desk-grid-splitter.row', 'cursor: col-resize',
                 'cursor: row-resize'):

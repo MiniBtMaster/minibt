@@ -223,7 +223,8 @@ def test_native_context_menu_blocked_on_picker():
 
 def test_editor_button_renamed_to_preview():
     panel = _read('desk/editor-panel.ts')
-    assert "this._button('预览', () => this._toggleSymbols())" in panel
+    assert "this._button(t('editor.toolbar.symbols')," in panel
+    assert "this._toggleSymbols()" in panel
     assert "this._button('符号'" not in panel
 
 

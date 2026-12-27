@@ -134,8 +134,7 @@ def test_frontend_pareto_axes_support_one_to_three():
     assert "_equityKey(" in page
     assert "from './chart3d'" in page
     assert '_pareto3DHtml(' in page and 'data-opt-3d' in page
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(
-        encoding='utf-8')
+    css = ((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     for selector in ('.desk-opt-axisbar', '.desk-opt-3d', '.desk-opt-3d-tip'):
         assert selector in css, selector
 

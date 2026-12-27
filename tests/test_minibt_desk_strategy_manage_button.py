@@ -19,10 +19,10 @@ def _read(name: str) -> str:
 def test_editor_toolbar_has_strategy_manage_button():
     panel = _read('editor-panel.ts')
     # ① 按钮就在「加到图表」后面创建 ✓
-    assert "this.addButton = this._button('加到图表'" in panel
-    assert "this.manageButton = this._button('策略管理', () => {" in panel
-    assert panel.index("this._button('加到图表'") < \
-        panel.index("this._button('策略管理'")
+    assert "this.addButton = this._button(t('editor.toolbar.addChart')" in panel
+    assert "this.manageButton = this._button(t('editor.toolbar.manage'), () => {" in panel
+    assert panel.index("t('editor.toolbar.addChart')") < \
+        panel.index("t('editor.toolbar.manage')")
     # ② 走的是和「指标 → 策略管理…」同一个后端命令 ✓
     assert "this.options.onCommand('strategy_manage', {});" in panel
     # ③ 真的挂到工具栏上（只创建不 append = 看不见 ✗）

@@ -59,7 +59,7 @@ def test_calendar_dots_have_popover():
         assert 'desk-cal-pop' in page, name
         # 按天分组：一个点 = 当天所有事件
         assert 'groups.get(day)!.push(item);' in page, name
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-cal-pop' in css and '.pop-row' in css
 
 
@@ -194,7 +194,7 @@ def test_symbol_events_backend_is_threaded():
 
 def test_close_tab_is_fault_tolerant():
     app = _read('app.ts')
-    block = app.split('    closeTab(id: string): void {', 1)[1].split(
+    block = app.split('    closeTab(id: string, skipPrompt = false): void {', 1)[1].split(
         '    /**', 1)[0]
     assert 'try {' in block
     assert "console.warn('[desk] 关页出错" in block

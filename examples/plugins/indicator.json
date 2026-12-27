@@ -1,0 +1,11 @@
+{
+  "id": "example.indicator.ema_cross",
+  "type": "indicator",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "entry": "example_plugin:Indicator",
+  "permissions": [],
+  "capabilities": {
+    "overlay": true
+  }
+}

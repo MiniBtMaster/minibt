@@ -11,7 +11,19 @@
 修完的约束：全局 qconfig 只认主配置 config.json；``setTheme`` 立即生效；自定义控件
 （标题栏 / 首页 banner / 图表 / 代码编辑器 …）在 ``MainWindow.apply_theme`` 里统一刷新。
 """
+
 from __future__ import annotations
+
+# ★ miniqt 整包已移除（看盘窗口改为 minibt.desk 的 TS/DOM 实现）→ 本文件测的
+#   源码不在仓库里了，整文件 skip（用例内容保留，别再报红）✓
+import importlib.util as _miniqt_probe
+
+if not (__import__('pathlib').Path(__file__).resolve().parents[1] / 'miniqt').is_dir():                    # pragma: no cover
+    import pytest as _miniqt_pytest
+
+    _miniqt_pytest.skip('miniqt 已移除：被测源码不在仓库里',
+                        allow_module_level=True)
+
 
 import os
 import pathlib

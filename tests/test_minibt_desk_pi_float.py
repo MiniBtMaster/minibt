@@ -69,7 +69,7 @@ def test_float_edge_snap_and_restore():
 
 def test_float_entries_and_shortcut():
     app = _read('app.ts')
-    assert "import { PiFloat } from './pi-float';" in app
+    assert "import { PiFloat, loadOverlaysBundle } from './overlays-loader';" in app
     assert 'openPiFloat(): PiFloat {' in app
     # ★ 用户 2026-11-08：`Ctrl+Alt+A` 被微信截图抢走 → 改 **F1**
     assert "'AI 悬浮窗（对话 / 快捷键 F1）'" in app
@@ -81,7 +81,7 @@ def test_float_entries_and_shortcut():
 
 
 def test_float_css_present():
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     for token in ('.desk-pi-float {', '.desk-pi-float-progress',
                   '.desk-pi-float-icon', '@keyframes desk-pi-float-run'):
         assert token in css, token
@@ -106,7 +106,7 @@ def test_float_session_dropdown():
     assert 'this.sessions = items.map((row) => ({' in code
     assert "onCommand('pi_history'" in code
     assert 'desk-pi-float-session' in code
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-pi-float-session' in css
     assert '.desk-pi-float-file' in css
 
@@ -180,7 +180,7 @@ def test_float_detach_button_and_session_search():
     assert 'desk-pi-float-search' in code
     assert 'renderRows(search.value)' in code
     assert "row.title.toLowerCase().includes(needle)" in code
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     for token in ('.desk-pi-float-max', 'body.desk-float-detached',
                   '.desk-pi-float-search'):
         assert token in css, token

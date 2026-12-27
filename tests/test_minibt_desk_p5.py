@@ -192,6 +192,7 @@ class _StockApi(_FakeApi):
 
 
 from minibt.desk import feeds as _feeds          # noqa: E402
+from desk_source import legacy_app_source
 
 
 class _StockFeed(_feeds.StockFeed):
@@ -372,5 +373,5 @@ def test_p5_assets_built():
     feeds_src = (repo / 'minibt' / 'desk' / 'feeds.py').read_text(
         encoding='utf-8')
     assert 'class StockFeed' in feeds_src
-    app_src = (repo / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    app_src = legacy_app_source()
     assert "sim_account: str = 'desk'" in app_src

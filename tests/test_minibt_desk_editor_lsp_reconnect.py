@@ -30,7 +30,7 @@ def test_frontend_can_reattach_lsp():
     # 圆点按钮：未启用红点闪烁可点，已启用绿点不可点 ✓
     assert "restart.className = 'desk-editor-lsp-dot';" in panel
     assert "restart.textContent = '';" in panel
-    assert "restart.title = '重启 LSP 服务';" in panel
+    assert "restart.title = t('重启 LSP 服务');" in panel
     assert 'private _syncLspRestart(): void {' in panel
     assert "dot.dataset.level = ready ? 'ok' : 'off';" in panel
     # 绿点 = 编辑器**真的连上**（不是"后端有端口"）；重试用 `length` 判空 ✓
@@ -38,7 +38,7 @@ def test_frontend_can_reattach_lsp():
     assert 'if (this.lspRetried.length) return;' in panel
     assert 'restartLsp(): void {' in panel
     assert "this.options.onCommand('lsp_start', { restart: true });" in panel
-    css = _read('desk.css')
+    css = (_read('desk.css') + _read('desk-pages.css'))
     assert '.desk-editor-lsp-dot {' in css
     assert 'animation: desk-lsp-blink 1.1s ease-in-out infinite;' in css
     assert 'private _scheduleLspRetry(): void {' in panel

@@ -35,7 +35,7 @@ def test_editor_tab_active_uses_accent_border():
     base = panel.split('.desk-editor-tab {', 1)[1].split('}', 1)[0]
     assert 'border: 1px solid transparent' in base      # 未选中：无描边 ✓
     active = panel.split('.desk-editor-tab.on {', 1)[1].split('}', 1)[0]
-    assert 'border-color: var(--desk-accent)' in active  # 选中：主题色描边 ✓
+    assert 'border-color: color-mix(in srgb, var(--desk-accent) 55%, transparent)' in active  # 选中：主题色描边 ✓
     assert 'color: var(--desk-accent)' in active
 
 

@@ -706,7 +706,8 @@ def test_desk_local_replay_slices_coarse_cell_by_time():
 
 def test_desk_replay_last_override_channel():
     """desk 多周期回放的**指标覆盖**通道（后端算 → 前端覆盖最后一点）✓"""
-    app = (REPO / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     # 后端：算 + 推
     assert 'def _local_replay_last_items(' in app
     assert "'type': 'local_replay_last'" in app
@@ -1104,7 +1105,8 @@ def test_desk_frontend_keeps_derived_cell_bars():
     assert 'this.localKlinePatches.set(' in page
     assert "const key = String(payload.name || payload.symbol" in page
     # 格数不够 → 先把布局补出来（否则 cell 被夹回 0 ✗）
-    assert 'if (!this._reapplyingKline && rawCell >= this.cells.length) {' in page
+    assert 'if (this.attached && !this._reapplyingKline' in page
+    assert '&& rawCell >= this.cells.length) {' in page
     assert 'this.setLayoutSpec(layoutSpecForCount(rawCell + 1), false);' in page
     # 布局重建后**按名字**找到它现在在第几格再重放（对不上就跳过 ✓）
     assert 'for (const [name, payload] of [...this.localKlinePatches]) {' in page
@@ -1125,7 +1127,8 @@ def test_desk_frontend_keeps_derived_cell_bars():
 
 def test_desk_replay_pushes_indicators_for_every_cell():
     """进入回放时后端把**每一格**的指标重推一遍（5 分钟那格不能没指标 ✓）"""
-    app = (REPO / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     block = app.split('def _on_replay_price(', 1)[1].split(
         'def _runner_bar_index', 1)[0]
     assert 'if reset and cells:' in block
@@ -1156,7 +1159,8 @@ def test_desk_ctrl_c_exits_quietly():
     assert 'self._signal_timer.timeout.connect(lambda: None)' in window
     assert "print('[desk] 收到 Ctrl+C → 正在退出…', flush=True)" in window
     # Qt 事件循环 + 补丁发送 都兜住
-    app = (REPO / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     assert "print('[desk] 收到 Ctrl+C → 已退出', flush=True)" in app
     flush = app.split('def flush_outbox(', 1)[1].split('def _push_now', 1)[0]
     assert 'except KeyboardInterrupt:' in flush
@@ -1843,7 +1847,7 @@ def test_layout_time_sync_scripts():
     captured: List[str] = []
     win = Window(script_func=captured.append)
     win.loaded = True
-    chart = AbstractChart(win)
+    AbstractChart(win)
     charts = win.layout.arrange_tiles([(1.0, 0.5), (1.0, 0.5)], sync='time')
     assert len(charts) == 2
     js = '\n'.join(captured)

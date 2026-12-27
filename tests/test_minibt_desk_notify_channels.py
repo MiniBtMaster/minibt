@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import pathlib
+
+from desk_source import legacy_settings_source
 import urllib.request
 
 import pytest
@@ -181,7 +183,7 @@ def test_desk_ops_notify_test(desk, monkeypatch):
 
 def test_settings_page_has_xtuis_fields():
     """v1.3.7-91：告警通道搬进设置页（系统设置 → 告警通道）✓"""
-    text = (JSLIB / 'settings-page.ts').read_text(encoding='utf-8')
+    text = legacy_settings_source()
     assert '_renderAlerts' in text and 'setNotify' in text
     assert '微信公众号' in text and 'xtuis' in text
     assert "kind: 'xtuis'" in text

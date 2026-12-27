@@ -224,15 +224,19 @@ def test_switch_symbol_reloads_everything(tmp_path):
     assert list(desk.tabs) == ['DCE.i2609']               # tab 换键 ✓
     assert desk.tabs['DCE.i2609']['cycle'] == 60
 
-    # 切换合约必须清掉旧合约的指标（旧线 / 旧价位不能带过去 ✓）；
-    # 前端 resetIndicators() 后由用户在新合约上重新加指标。
+    # 换合约 = 换数据：指标（key + 参数）要带到新合约上重算（旧线/策略
+    # runner 不保留，但前端按新合约重新加载指标 ✓）
     desk.tabs['DCE.i2609']['indicators'] = [{'key': 'MA', 'params': {}}]
     desk.sent.clear()
     desk.handle(protocol.encode_command({
         'cmd': 'switch_symbol',
         'payload': {'from': 'DCE.i2609', 'to': 'SHFE.rb2610'},
     }))
-    assert desk.tabs['SHFE.rb2610']['indicators'] == []
+    assert desk.tabs['SHFE.rb2610']['indicators'] == [
+        {'key': 'MA', 'params': {}}]
+    patches2 = _patches(desk.sent)
+    assert any(p.get('type') == 'indicator'
+               and 'MA' in str(p.get('items') or '') for p in patches2)
 
 
 # --------------------------------------------------- 交易/二级报价默认隐藏
@@ -244,7 +248,7 @@ def test_dock_and_book_default_hidden():
     assert "this.book.element.style.display = 'none';" in chart
     assert 'classList.toggle(\'on\', this.dockVisible)' in chart
     # 高亮色 = chips 选中色 ✓
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     assert '.desk-tool.on {' in css and 'var(--desk-accent)' in css
 
 

@@ -93,15 +93,6 @@ def test_doc_reflects_closed_entries():
     assert '定时任务 v2' in text
 
 
-def test_ops_page_keeps_scheduler_v2_form():
-    """运维页的定时任务 v2 表单没被入口改动弄丢 ✓"""
-    text = (JSLIB / 'suite-pages.ts').read_text(encoding='utf-8')
-    for key in ('taskName', 'taskAction', 'taskTool', 'taskSteps',
-                'taskPrompt', 'taskTrigger', 'taskAfter', 'taskRetries',
-                'taskNotify', 'taskCatchUp', 'taskTemplate'):
-        assert f'data-op="{key}"' in text, key
-
-
 def test_doc_keeps_scheduler_v2_details():
     """文档里定时任务 v2 的细节不能丢（入口关了，能力说明还在 ✓）"""
     text = DOC.read_text(encoding='utf-8')

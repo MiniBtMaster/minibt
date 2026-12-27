@@ -101,7 +101,12 @@ def test_index_save_load_search(tmp_path, monkeypatch):
     assert [row['symbol'] for row in idx.search(loaded, 'rb')] == [
         'SHFE.rb2610']
     assert [row['symbol'] for row in idx.search(loaded, '腾讯')] == ['HK.00700']
-    assert idx.search(loaded, '') == []            # 空输入不刷全表 ✓
+    # ★ 空输入不按文本过滤，返回当前类型列表（有上限）✓
+    assert {row['symbol'] for row in idx.search(loaded, '')} == {
+        'SHFE.rb2610', 'HK.00700'}
+    assert {row['symbol'] for row in idx.search(loaded, '', 'STOCK')} == {
+        'HK.00700'}
+    assert idx.search(loaded, '', limit=1) and len(idx.search(loaded, '', limit=1)) == 1
     assert [row['symbol'] for row in idx.search(loaded, '00', 'STOCK')] == [
         'HK.00700']
     assert idx.search(loaded, '00', 'FUT') == []
@@ -151,11 +156,16 @@ def test_search_crosses_market_filter(tmp_path, monkeypatch):
                  for row in desk.sent if '"type":"symbol_search"' in row][-1]
         return patch
 
+    # 全球（Yahoo）+ 实时外汇（Swissquote）两份静态目录都并进搜索 ✓
+    from minibt.desk.fx_feed import catalog_rows as _fx_rows
+    from minibt.desk.global_market import catalog_rows as _global_rows
+    global_count = len(_global_rows()) + len(_fx_rows())
+
     patch = search('00700')
     assert [item['symbol'] for item in patch['items']] == ['HK.00700']
     assert patch['items'][0]['type_label'] == '股票'
     assert len(patch['markets']) >= 6              # chips ✓
-    assert patch['total'] == 7   # 3 个期货 + 4 个股票 ✓
+    assert patch['total'] == 7 + global_count   # 3 期货 + 4 股票 + 全球目录 ✓
 
     assert [item['symbol'] for item in search('aapl')['items']] == ['US.AAPL']
     assert [item['symbol'] for item in search('rb')['items']] == ['SHFE.rb2610']
@@ -163,10 +173,18 @@ def test_search_crosses_market_filter(tmp_path, monkeypatch):
     assert {item['type'] for item in search('00', 'STOCK')['items']} == {'STOCK'}
     assert {item['type'] for item in search('00', 'FUT')['items']} == {'FUT'}
     assert search('00', 'FUT')['market'] == 'FUT'
+    # ★ 搜索框为空：不搜索文本，显示当前市场类型里的合约 ✓
+    empty_all = search('')
+    assert empty_all['items'], '空输入也要显示合约列表'
+    # ⚠ `search()` 默认 limit=60 → 条数被截断 ✓
+    assert len(empty_all['items']) == min(60, 7 + global_count)
+    empty_stock = search('', 'STOCK')
+    assert {item['type'] for item in empty_stock['items']} == {'STOCK'}
+    assert len(empty_stock['items']) == 4
 
 
 def test_build_pushes_symbol_index_patch(tmp_path, monkeypatch):
-    idx = _index(tmp_path, monkeypatch)
+    _index(tmp_path, monkeypatch)
     desk = _desk(tmp_path, monkeypatch)
     desk.refresh_symbol_index(force=True)
     while getattr(desk, '_symbol_building', False):

@@ -129,7 +129,6 @@ def test_frontend_prefers_item_symbol():
 
 def test_news_push_carries_symbol(monkeypatch, desk):
     """`info_news` 推送的条目里就带 symbol（前端右键直接用 ✓）"""
-    from minibt.desk import info as _info
 
     monkeypatch.setattr(_info, 'news', lambda *a, **k: {
         'ok': True, 'kind': 'flash', 'stale': False,

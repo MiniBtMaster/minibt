@@ -149,5 +149,5 @@ def test_legend_gear_is_native_icon():
     assert '${GEAR}' in page
     assert '${isHidden ? EYE_CLOSED : EYE_OPEN}' in page
     assert "gear.textContent = '⚙'" not in page     # 丑 emoji 已移除 ✓
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-legend-gear' in css and '.desk-legend-icon' in css

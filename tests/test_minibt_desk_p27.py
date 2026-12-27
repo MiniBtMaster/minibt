@@ -1,177 +1,139 @@
-"""P27：周期菜单（秒/分/时/天 二级 + 自定义）、布局四合一、选择器容错、索引增量 ✓"""
+# -*- coding: utf-8 -*-
+"""第二十七期：懒加载减重（词典 / 选择器 / 主题模式）+ 恢复兜底 + 增量静态检查 ✓"""
+from __future__ import annotations
+
 import json
 import pathlib
-
-import pytest
+import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+DESK = ROOT / 'jslib' / 'src' / 'desk'
+JSLIB = ROOT / 'jslib'
 
 
-def _read(name):
-    return (ROOT / name).read_text(encoding='utf-8')
+def test_quote_en_dictionary_is_lazy_chunk():
+    page = (DESK / 'quote-page.ts').read_text(encoding='utf-8')
+    assert 'QUOTE_PAGE_EN' not in page, '词典本体不应再进 desk-quote.js'
+    assert "from './i18n/quote-page-dict'" in page
+    en_bundle = (DESK / 'quote-page-en-bundle.ts').read_text(encoding='utf-8')
+    assert 'registerUiEnBundle(QUOTE_PAGE_EN)' in en_bundle
+    assert 'setQuotePageEnDict(QUOTE_PAGE_EN)' in en_bundle
+    loader = (DESK / 'quote-page-loader.ts').read_text(encoding='utf-8')
+    assert 'ensureQuotePageEnDict' in loader
+    assert "'desk-quote-en.js'" in loader
+    assert "getAppLanguage() !== 'en'" in loader
+    rollup = (JSLIB / 'rollup.config.mjs').read_text(encoding='utf-8')
+    assert 'quote-page-en-bundle' in rollup
+    assert "dist/desk-quote-en.js" in rollup
+    postbuild = (JSLIB / 'scripts' / 'postbuild.mjs').read_text(encoding='utf-8')
+    assert "desk-quote-en.js" in postbuild
+    budget = (JSLIB / 'scripts' / 'check-route-budget.mjs').read_text(
+        encoding='utf-8')
+    assert "'desk-quote-en.js'" in budget
+    app = (DESK / 'app.ts').read_text(encoding='utf-8')
+    assert 'ensureQuotePageEnDict()' in app
 
 
-# ------------------------------------------------------------ 周期菜单
-def test_cycle_groups_and_labels():
-    page = _read('jslib/src/desk/chart-page.ts')
-    for key in ("{ label: '秒', items:", "{ label: '分', items:",
-                "{ label: '时', items:", "{ label: '天', items:",
-                '添加自定义周期', 'submenu:', 'export function parseCycle',
-                'export function cycleLabel'):
-        assert key in page, key
-    # 30秒 / 1分 / 1时 / 1日 仍在（向后兼容 ✓）
-    for value in ('value: 30', 'value: 60', 'value: 3600', 'value: 86400'):
-        assert value in page, value
+def test_quote_dict_shared_global_helpers():
+    text = (DESK / 'i18n' / 'quote-page-dict.ts').read_text(encoding='utf-8')
+    assert '__deskQuotePageEn' in text
+    assert 'export function setQuotePageEnDict' in text
+    assert 'export function getQuotePageEnDict' in text
+    # quotePageT 走共享全局（未加载时安全回退原文）
+    assert 'const dict = getQuotePageEnDict();' in text
+    assert 'dict[raw] ?? raw' in text
 
 
-def test_cycle_label_helper_behaviour():
-    """`cycleLabel` 的规则（在 JS 里；这里按同样的规则校验一下数据）"""
-    page = _read('jslib/src/desk/chart-page.ts')
-    assert "if (value % 86400 === 0) return `${value / 86400}天`;" in page
-    assert "if (value % 3600 === 0) return `${value / 3600}时`;" in page
-    assert "if (value % 60 === 0) return `${value / 60}分`;" in page
-    assert 'return `${value}秒`;' in page
-    # parseCycle 支持中文单位
-    assert "w: 604800" in page and '月: 2592000' in page
+def test_theme_mode_split_and_consumers():
+    mode = (DESK / 'theme-mode.ts').read_text(encoding='utf-8')
+    assert 'export function themeMode' in mode
+    assert 'LIGHT_THEMES' in mode
+    theme = (DESK / 'theme.ts').read_text(encoding='utf-8')
+    assert "from './theme-mode'" in theme
+    for name in ('screener-page.ts', 'strategy-lab-page.ts', 'tv-page.ts',
+                 'workspace-pages.ts', 'lab-page.ts'):
+        source = (DESK / name).read_text(encoding='utf-8')
+        assert "from './theme-mode'" in source, name
+        assert "from './theme'" not in source, name
 
 
-def test_menu_supports_submenus():
-    menu = _read('jslib/src/desk/menu.ts')
-    for key in ('submenu?: MenuItem[]', 'buildMenu(', 'desk-menu-sub',
-                'desk-menu-arrow', 'subMenus',
-                # v1.3.9-17：子菜单按行登记 + 离开就收（否则收不起来 ✗）
-                'closeSubsExcept(', "sub.addEventListener('mouseleave'"):
-        assert key in menu, key
+def test_lab_uses_lazy_pickers_and_ensures_loaded():
+    lab = (DESK / 'lab-page.ts').read_text(encoding='utf-8')
+    assert "from '../panels/indicator-picker'" not in lab
+    assert 'openIndicatorParams(' not in lab
+    assert 'from \'./chart-dialogs-lazy\'' in lab
+    assert 'ensureChartDialogs()' in lab
+    assert 'chartDialogsLoaded()' in lab
+    assert 'prefetchChartDialogs()' in lab
+    lazy = (DESK / 'chart-dialogs-lazy.ts').read_text(encoding='utf-8')
+    assert 'export function ensureChartDialogs' in lazy
+    assert 'export function chartDialogsLoaded' in lazy
+    assert 'export function openIndicatorParamsLazy' in lazy
+    bundle = (DESK / 'chart-dialogs-bundle.ts').read_text(encoding='utf-8')
+    assert 'openIndicatorParams' in bundle
 
 
-# ------------------------------------------------------------ 布局四合一
-def test_layout_buttons_are_merged():
-    page = _read('jslib/src/desk/chart-page.ts')
-    assert 'openLayoutMenu(anchor: HTMLElement)' in page
-    for label in ("单图", "左右两图", "四图", '已保存的布局', '保存当前布局…',
-                  '布局管理…', '导出 / 导入'):
-        assert label in page, label
-    # 三个旧按钮没了
-    assert "'▾', (button) => {\n            this.openLayoutsMenu" not in page
-    assert "this._toolButton('保存布局'" not in page
-    assert "this._toolButton('布局管理'" not in page
+def test_restore_failure_toast_and_diagnostics(tmp_path):
+    app = (DESK / 'app.ts').read_text(encoding='utf-8')
+    assert '_notifyRestoreFailure' in app
+    assert 'notifyRestoreFailure(kind, error' in app
+    assert 'runToastAction(action,' in app
+    assert 'onClick?: () => void' in app
+    assert 'recordClientFailure' in app
+    helper = (DESK / 'restore-failure.ts').read_text(encoding='utf-8')
+    assert '重试恢复' in helper
+    assert '以空白页打开' in helper
+    assert '导出诊断包' in helper
+    assert 'resetRestoreFailureDedupe' in helper
+    lazy = (DESK / 'lazy-page.ts').read_text(encoding='utf-8')
+    assert "recordClientFailure('chunk', file, '加载失败')" in lazy
+
+    from minibt.desk import diagnostics
+    from minibt.desk.app import Desk
+
+    desk = Desk(offline=True, log_to_stdout=False)
+    try:
+        failures = [{'kind': 'restore:chart', 'name': '实时图表',
+                     'error': 'boom', 'at': 1}] * 60
+        desk._on_client_perf({
+            'prefetch': {'requests': 4, 'hits': 3, 'misses': 1,
+                         'hit_rate': 0.75, 'files': []},
+            'failures': failures,
+        })
+        client = desk.perf_report()['client']
+        assert client['prefetch']['hit_rate'] == 0.75
+        assert len(client['failures']) == 40
+        summary = diagnostics.summarize_perf(desk.perf_report())
+        assert summary['client']['prefetch']['hits'] == 3
+        assert summary['client']['failures'][0]['kind'] == 'restore:chart'
+        text = diagnostics.format_perf_summary(summary)
+        assert '懒加载预取' in text and '75.0%' in text
+        assert '客户端失败记录' in text
+
+        target = pathlib.Path(diagnostics.export_bundle(
+            desk, str(tmp_path / 'diag27.zip')))
+        try:
+            with zipfile.ZipFile(target) as archive:
+                perf = json.loads(archive.read('perf.json').decode('utf-8'))
+                assert perf['client']['prefetch']['requests'] == 4
+                assert perf['client']['failures']
+        finally:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+    finally:
+        desk.close()
 
 
-# ------------------------------------------------------------ 选择器容错
-def test_picker_command_always_responds(tmp_path, monkeypatch):
-    from minibt.desk import app as appmod, protocol, user_prefs
-
-    monkeypatch.setattr(user_prefs, 'PREFS_FILE', str(tmp_path / 'p.json'))
-    monkeypatch.delenv('MINIBT_DESK_NO_INDEX', raising=False)
-    desk = appmod.Desk(offline=True)
-    desk.sent = []
-    desk.sender = desk.sent.append
-    desk._booted = True
-
-    # 让目录构建直接爆炸 → 仍然要有回包 + error
-    from minibt.desk import indicator_catalog
-
-    def boom(*_args, **_kwargs):
-        raise RuntimeError('catalog 炸了')
-
-    monkeypatch.setattr(indicator_catalog, 'catalog', boom)
-    desk.handle(protocol.encode_command({'cmd': 'indicator_picker',
-                                         'payload': {}}))
-    patches = [json.loads(row[len('window.__desk.applyPatch('):-2])
-               for row in desk.sent if '"type":"indicator_picker"' in row]
-    assert patches, '没有回包（用户看到空白 ✗）'
-    patch = patches[-1]
-    assert 'groups' in patch
-    assert patch['total'] == len(patch['items'])
-    assert 'catalog 炸了' in (patch.get('error') or '') or patch['items']
-
-
-def test_picker_payload_has_counts(tmp_path, monkeypatch):
-    from minibt.desk import app as appmod, protocol, user_prefs
-
-    monkeypatch.setattr(user_prefs, 'PREFS_FILE', str(tmp_path / 'p.json'))
-    monkeypatch.delenv('MINIBT_DESK_NO_INDEX', raising=False)
-    desk = appmod.Desk(offline=True)
-    desk.sent = []
-    desk.sender = desk.sent.append
-    desk._booted = True
-    desk.handle(protocol.encode_command({'cmd': 'indicator_picker',
-                                         'payload': {}}))
-    patch = [json.loads(row[len('window.__desk.applyPatch('):-2])
-             for row in desk.sent if '"type":"indicator_picker"' in row][-1]
-    assert patch['total'] > 650
-    assert patch['counts'].get('tradingview', 0) > 80
-    assert patch['counts'].get('common', 0) == 0   # P59 已删「常用」✓
-    assert patch['error'] == ''
-
-
-def test_picker_shows_total_and_error():
-    panel = _read('jslib/src/panels/indicator-picker.ts')
-    for key in ('setInfo(total: number', 'onReloadCallback', 'pylc-ip-info',
-                '共 ${this.total} 个指标', '重新加载'):
-        assert key in panel, key
-    page = _read('jslib/src/desk/chart-page.ts')
-    assert 'setInfo(Number(payload.total' in page
-
-
-# ------------------------------------------------------------ 索引增量 + 报价页搜索
-def test_symbol_index_incremental(tmp_path, monkeypatch):
-    from minibt.desk import symbol_index as idx
-
-    monkeypatch.setattr(idx, 'INDEX_FILE', str(tmp_path / 'i.sqlite3'))
-
-    class Fut:
-        kind = 'futures'
-        api = None
-
-        def available(self):
-            return True
-
-        def contracts(self, kind, exchange):
-            return {'SHFE': ['SHFE.rb2610']}.get(exchange, [])
-
-        def fill_names(self, names):
-            pass
-
-        def name_of(self, symbol):
-            return 'rb'
-
-    class Fut2(Fut):
-        def contracts(self, kind, exchange):
-            return {'SHFE': ['SHFE.rb2610', 'SHFE.rb2701']}.get(exchange, [])
-
-    assert len(idx.build([Fut()])) == 1
-    # 增量：只补新的，不丢旧的 ✓
-    rows = idx.refresh([Fut2()])
-    assert {row['symbol'] for row in rows} == {'SHFE.rb2610', 'SHFE.rb2701'}
-    assert idx.count() == 2
-    assert len(idx.load()) == 2
-
-
-def test_desk_refresh_symbol_index_command(tmp_path, monkeypatch):
-    from minibt.desk import app as appmod, protocol, user_prefs
-
-    monkeypatch.setattr(user_prefs, 'PREFS_FILE', str(tmp_path / 'p.json'))
-    monkeypatch.delenv('MINIBT_DESK_NO_INDEX', raising=False)
-    from minibt.desk import symbol_index as idx
-    monkeypatch.setattr(idx, 'INDEX_FILE', str(tmp_path / 'i.sqlite3'))
-    desk = appmod.Desk(offline=True)
-    desk.sent = []
-    desk.sender = desk.sent.append
-    desk._booted = True
-    called = []
-    monkeypatch.setattr(desk, 'refresh_symbol_index',
-                        lambda force=False: called.append(force))
-    desk.handle(protocol.encode_command({'cmd': 'symbols_refresh',
-                                         'payload': {'force': True}}))
-    assert called == [True]
-
-
-def test_quote_page_searches_other_markets():
-    page = _read('jslib/src/desk/quote-page.ts')
-    for key in ('onGlobalSearch', 'onOpenSymbol', 'setGlobalResults',
-                'desk-quote-global', '其他市场（点一下打开看盘）'):
-        assert key in page, key
-    app = _read('jslib/src/desk/app.ts')
-    assert "onGlobalSearch: (text) => this.send('symbol_search', { text })" in app
-    assert 'this.quotePage?.setGlobalResults(' in app
+def test_ci_full_repo_incremental_pyflakes_guard():
+    workflow = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(
+        encoding='utf-8')
+    assert 'fetch-depth: 0' in workflow
+    assert 'scripts/check_py_flakes.py --base' in workflow
+    assert '--select F401' in workflow
+    assert '--all' in workflow
+    script = (ROOT / 'scripts' / 'check_py_flakes.py').read_text(
+        encoding='utf-8')
+    assert 'F811,F821,F841' in script
+    assert 'pylightcharts' in script and 'tests' in script

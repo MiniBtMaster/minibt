@@ -329,7 +329,7 @@ def test_editor_stop_button_stops_all_and_shows_count():
     assert "this.options.onCommand('strategy_live_stop', {})" in panel
     assert 'const items: Array<Record<string, any>> = Array.isArray(patch.items)' in panel
     assert 'this.stopLiveButton.disabled = !running;' in panel
-    assert '运行中${count > 1 ? ` ×${count}`' in panel
+    assert "t('运行中 {v1}', { v1: count })" in panel
 
 
 def test_strategy_manager_renders_live_rows():

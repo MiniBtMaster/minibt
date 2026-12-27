@@ -94,6 +94,8 @@ def test_signal_manager_align_is_unaffected():
 # --------------------------------------------------------------------------- #
 def test_miniqt_histogram_first_is_stable():
     """miniqt 的建序列循环也要柱体优先，且**稳定**（同类保持原序 ✓）"""
+    if not (__import__('pathlib').Path(__file__).resolve().parents[1] / 'miniqt').is_dir():
+        pytest.skip('miniqt 已移除：被测源码不在仓库里')
     from miniqt.app.windows.pylightcharts_window import _histogram_first
 
     lines = {'macdx': 1, 'macdh': 2, 'macds': 3}
@@ -113,5 +115,7 @@ def test_miniqt_histogram_first_is_stable():
 
 
 def test_miniqt_uses_histogram_first_in_creation_loop():
+    if not (__import__('pathlib').Path(__file__).resolve().parents[1] / 'miniqt').is_dir():
+        pytest.skip('miniqt 已移除：被测源码不在仓库里')
     src = _read('miniqt', 'app', 'windows', 'pylightcharts_window.py')
     assert "_histogram_first(\n                            group_info['lines'], styles)" in src

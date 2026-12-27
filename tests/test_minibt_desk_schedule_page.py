@@ -114,7 +114,7 @@ def test_open_ui_spec_lists_schedule():
 def test_task_snapshot_includes_tools(desk):
     """任务快照必须带 tools / builtins，否则「工具」下拉是空的 ✗"""
     snap = desk.ops_view().task_snapshot()
-    assert len(snap['tools']) == 75
+    assert len(snap['tools']) == 80
     assert 'desk_news' in snap['tools']
     assert len(snap['builtins']) == 5
     assert snap['enabled'] is True
@@ -126,7 +126,7 @@ def test_history_patch_carries_tools(desk):
     patch = [item for item in desk.pushes
              if isinstance(item, dict)
              and item.get('type') == 'ops_tasks'][-1]
-    assert len(patch['tasks']['tools']) == 75
+    assert len(patch['tasks']['tools']) == 80
     assert len(patch['tasks']['builtins']) == 5
 
 
@@ -136,12 +136,12 @@ def test_add_and_result_patches_carry_tools(desk):
         'args': '{}', 'trigger_kind': 'interval', 'interval': 600}}))
     patches = [item for item in desk.pushes
                if isinstance(item, dict) and item.get('type') == 'ops_tasks']
-    assert len(patches[-1]['tasks']['tools']) == 75
+    assert len(patches[-1]['tasks']['tools']) == 80
 
     desk.ops_view().on_result([{'name': '下拉测试', 'ok': True}])
     last = [item for item in desk.pushes
             if isinstance(item, dict) and item.get('type') == 'ops_tasks'][-1]
-    assert len(last['tasks']['tools']) == 75
+    assert len(last['tasks']['tools']) == 80
 
 
 def test_frontend_falls_back_to_catalog():

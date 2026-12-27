@@ -1,4 +1,4 @@
-from desk_source import legacy_app_source
+from desk_source import legacy_app_source, legacy_settings_source
 """P44：布局（含跨格）/ 关闭图表 / 报价页修复 / 设置页 ✓"""
 import pathlib
 
@@ -95,7 +95,7 @@ def test_backend_name_fallback():
 
 # ------------------------------------------------------- ④ 设置页
 def test_settings_page_sections():
-    page = (DESK_TS / 'settings-page.ts').read_text(encoding='utf-8')
+    page = legacy_settings_source()
     for text in ('本地文件', '个性化', '关于', '图表配置', '图表颜色',
                  '应用主题', '主题色', '界面缩放',
                  '恢复当前页面默认值', '期货历史长度', '期货数据长度',
@@ -109,8 +109,8 @@ def test_settings_page_sections():
 
 def test_settings_topbar_buttons_and_closable_tab():
     app = (DESK_TS / 'app.ts').read_text(encoding='utf-8')
-    assert "site.textContent = '🌐'" in app           # minibt 官网
-    assert "gear.textContent = '⚙'" in app            # 设置
+    assert 'site.innerHTML = ICON_GLOBE' in app       # minibt 官网
+    assert 'gear.innerHTML = ICON_GEAR' in app         # 设置
     assert "'https://www.minibt.cn'" in app
     assert 'openSettings(' in app
     assert 'SETTINGS_TAB_ID' in app
@@ -140,4 +140,4 @@ def test_chart_config_applied_to_pages():
     page = (DESK_TS / 'chart-page.ts').read_text(encoding='utf-8')
     assert 'setChartConfig(values: Record<string, unknown>): void' in page
     assert 'private _applyCrosshairColor(): void' in page
-    assert 'this.customUp || pal.up' in page      # 自定义涨跌色 ✓
+    assert 'snap.bodyUp || pal.up' in page      # 自定义涨跌色 ✓

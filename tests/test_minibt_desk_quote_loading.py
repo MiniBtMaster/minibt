@@ -296,3 +296,100 @@ def test_futures_disconnected_without_cache_falls_back_to_demo_rows():
     desk._cache_ready = True
     rows = desk._rows_for_filter()
     assert rows and str(rows[0]['symbol']).startswith('SHFE.demo')
+
+
+def test_global_market_has_no_exchange_chips(monkeypatch):
+    """全球市场只分类型、不分交易所 → 交易所 chips 永远为空，行被隐藏 ✓"""
+    desk = _desk()
+    desk.handle(protocol.encode_command({'cmd': 'ready'}))
+    monkeypatch.setattr(desk, 'reload_rows', lambda: None)
+    monkeypatch.setattr(desk, 'current_feed', lambda: desk.globals)
+    kind = desk.filter.get('type')
+    if kind in ('FUT', 'CONT', 'INDEX', 'OPTION', 'CONT_MAIN', 'STOCK'):
+        desk.filter['exchange'] = 'CFFEX'
+    desk.sent.clear()
+    desk.handle(protocol.encode_command({
+        'cmd': 'filter',
+        'payload': {'market': 'global', 'type': kind or 'FUT',
+                    'exchange': 'CFFEX', 'text': ''},
+    }))
+    patches = _patches(desk.sent)
+    types = [item for item in patches if item['type'] == 'types'][-1]
+    assert [item['key'] for item in types['items']][:2] == [
+        'GLOBAL_INDEX', 'GLOBAL_FX']
+    exchanges = [item for item in patches if item['type'] == 'exchanges'][-1]
+    assert exchanges['items'] == []
+    assert exchanges['current'] == ''
+    assert desk.filter['market'] == 'global'
+    assert desk.filter['type'] == 'GLOBAL_INDEX'
+    assert desk.filter['exchange'] == ''
+
+    # 切到全球下任意类型（含实时外汇 / MT5 / IB）都不发交易所 ✓
+    for next_type in ('GLOBAL_FX', 'GLOBAL_FUT', 'GLOBAL_RATE',
+                      'GLOBAL_CRYPTO', 'FX_SPOT', 'MT5_CFD', 'IB_MKT'):
+        desk.sent.clear()
+        desk.handle(protocol.encode_command({
+            'cmd': 'filter',
+            'payload': {'market': 'global', 'type': next_type,
+                        'exchange': '', 'text': ''},
+        }))
+        exchanges = [
+            item for item in _patches(desk.sent)
+            if item['type'] == 'exchanges'][-1]
+        assert exchanges['items'] == [], next_type
+        assert desk.filter['exchange'] == '', next_type
+
+    # 切回期货 → 交易所清单恢复（含用户列出的 INE / GFEX）✓
+    desk.sent.clear()
+    desk.handle(protocol.encode_command({
+        'cmd': 'filter',
+        'payload': {'market': 'futures', 'type': 'GLOBAL_FX',
+                    'exchange': '', 'text': ''},
+    }))
+    exchanges = [
+        item for item in _patches(desk.sent)
+        if item['type'] == 'exchanges'][-1]
+    keys = [item['key'] for item in exchanges['items']]
+    labels = [item['label'] for item in exchanges['items']]
+    assert 'CFFEX' in keys and 'INE' in keys and 'GFEX' in keys
+    assert '能源交易所(原油)' in labels and '广州期货交易所' in labels
+    assert desk.filter['type'] == 'FUT'
+    assert desk.filter['exchange'] == 'CFFEX'
+
+
+def test_global_chips_reply_and_label_sets():
+    desk = _desk()
+    for kind in ('GLOBAL_INDEX', 'GLOBAL_FX', 'GLOBAL_FUT', 'GLOBAL_RATE',
+                 'GLOBAL_CRYPTO', 'FX_SPOT', 'MT5_CFD', 'IB_MKT'):
+        assert desk._exchanges_for(kind) == [], kind
+
+    # 用户列出的 All-* / Futures-* 交易所标签（未翻译前中文源）✓
+    from minibt.desk import symbols as sym
+    expect = {
+        'FUT': {'能源交易所(原油)', '广州期货交易所'},
+        'CONT': {'能源交易所(原油)', '广州期货交易所'},
+        'INDEX': {'能源交易所(原油)'},
+        'OPTION': {'能源交易所(原油)', '广州期货交易所',
+                   '港股期权', '美股期权'},
+        'CONT_MAIN': {'能源交易所(原油)', '广州期货交易所'},
+    }
+    for kind, wanted in expect.items():
+        labels = {label for _key, label in sym.DEFAULT_EXCHANGES[kind]}
+        assert wanted <= labels, (kind, labels)
+    # 期货类别（Futures-*）用同一套表 ✓
+    for kind in expect:
+        assert set(label for _key, label in sym.exchanges_for('futures', kind)) \
+            == set(label for _key, label in sym.DEFAULT_EXCHANGES[kind])
+
+    # quote_chips 重发时不会把旧交易所带给全球市场 ✓
+    desk._booted = True
+    desk.filter.update({'market': 'global', 'type': 'GLOBAL_INDEX',
+                        'exchange': 'CFFEX'})
+    desk.sent.clear()
+    desk._on_quote_chips({})
+    exchanges = [
+        item for item in _patches(desk.sent)
+        if item['type'] == 'exchanges'][-1]
+    assert exchanges['items'] == []
+    assert exchanges['current'] == ''
+    assert desk.filter['exchange'] == ''

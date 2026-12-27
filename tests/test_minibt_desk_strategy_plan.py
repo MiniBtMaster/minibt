@@ -7,6 +7,7 @@ import pandas as pd
 
 from minibt import Strategy
 from minibt.desk.strategy_plan import analyze
+from desk_source import legacy_app_source
 
 
 def _frame(symbol: str):
@@ -178,7 +179,7 @@ def test_frontend_handles_auto_layout_patch():
     app = (root / 'jslib' / 'src' / 'desk' / 'app.ts').read_text(
         encoding='utf-8')
     assert 'if (patch.local)' in app
-    assert 'local.applyLayout' in app
+    assert '(local as any).applyLayout' in app
     chart = (root / 'jslib' / 'src' / 'desk' / 'chart-page.ts').read_text(
         encoding='utf-8')
     assert 'this.spec = spec;' in chart
@@ -186,9 +187,8 @@ def test_frontend_handles_auto_layout_patch():
     local = (root / 'jslib' / 'src' / 'desk' / 'local-chart-page.ts').read_text(
         encoding='utf-8')
     block = local.split('applyLayout(payload', 1)[1].split('setCellBars', 1)[0]
-    assert 'this.setLayoutSpec(spec, false);' in block
-    backend = (root / 'minibt' / 'desk' / 'app.py').read_text(
-        encoding='utf-8')
+    assert 'this.setLayoutSpec(spec, false, restore);' in block
+    backend = legacy_app_source()
     assert "'local': True" in backend              # 本地布局补丁 ✓
     assert "_protocol.patch_kline(symbol, bars, True)" in backend
 

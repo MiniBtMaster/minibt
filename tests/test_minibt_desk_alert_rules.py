@@ -49,7 +49,7 @@ def test_catalog_defaults():
                    'order_stale', 'login_lost', 'strategy_live',
                    'strategy_error', 'strategy_drawdown', 'backtest_done',
                    'optimize_done', 'news_macro', 'news_keyword',
-                   'system_error']
+                   'system_error', 'external_signal']
     on = {row['id']: row['enabled'] for row in ALERT_CATALOG}
     assert on['trade_reject'] is True and on['data_stale'] is True
     assert on['trade_fill'] is False          # 成交默认不推（长线会嫌吵）
@@ -129,7 +129,8 @@ def test_task_failure_rule_fires(desk, sent):
 
 
 def test_hooks_present_in_source():
-    app = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     assert app.count('notify_rule(') >= 3
     chart = (ROOT / 'minibt' / 'desk' / 'commands_chart.py').read_text(
         encoding='utf-8')
@@ -148,7 +149,7 @@ def test_hooks_present_in_source():
 def test_desk_ops_alert_rules_tool(desk):
     out = json.loads(desk_tools.call('desk_ops',
                                      {'action': 'alert_rules'}, desk))
-    assert out['ok'] is True and out['count'] == 16
+    assert out['ok'] is True and out['count'] == 17
     saved = json.loads(desk_tools.call('desk_ops', {
         'action': 'alert_rules', 'mode': 'save',
         'rules': '[{"id":"system_error","enabled":true}]'}, desk))
@@ -161,11 +162,16 @@ def test_desk_ops_alert_rules_tool(desk):
 
 
 def test_settings_page_has_rules_table():
-    text = (JSLIB / 'settings-page.ts').read_text(encoding='utf-8')
-    assert '_renderAlertRules' in text and 'this._renderAlertRules();' in text
-    assert 'ops_alert_rules' in text
-    assert '告警规则（哪些事要推手机）' in text
-    assert '保存规则' in text and '恢复默认' in text
+    # ★ 告警规则 UI 已随设置页懒加载子页拆到 settings-pages-panel.ts ✓
+    page = (JSLIB / 'settings-page.ts').read_text(encoding='utf-8')
+    panel = (JSLIB / 'settings-pages-panel.ts').read_text(encoding='utf-8')
+    assert "case 'alerts': this._renderAlerts(); break;" in page
+    assert 'this._renderLazyPage(\'alerts\', \'alerts\');' in page
+    assert 'renderAlertRules(pg);' in panel
+    assert 'function renderAlertRules(pg' in panel
+    assert 'ops_alert_rules' in panel
+    assert '告警规则（哪些事要推手机）' in panel
+    assert '保存规则' in panel and '恢复默认' in panel
     app = (JSLIB / 'app.ts').read_text(encoding='utf-8')
     assert "case 'ops_alert_rules':" in app
 
@@ -396,7 +402,7 @@ def test_ops_alert_rules_settings_tool(desk):
 
 def test_ui_hides_four_extension_entries():
     app = (JSLIB / 'app.ts').read_text(encoding='utf-8')
-    start = app.index('export class DeskApp')
+    app.index('export class DeskApp')
     assert '四个扩展入口暂时关闭' in app
     assert '四个扩展页暂时不进命令面板' in app
     # 定时任务入口保留 ✓
@@ -410,7 +416,7 @@ def test_tool_doc_is_vertical_layout():
     assert 'desk-suite-doc-line' in suite
     assert 'desk-suite-help-name' in suite
     assert 'desk-suite-help-desc' in suite
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-suite-form .desk-suite-doc' in css
     assert 'grid-column: 1 / -1' in css
 
@@ -478,12 +484,14 @@ def test_lab_hook_wired_in_strategy_lab():
         encoding='utf-8')
     assert '_notify_done' in src
     assert src.count('self._notify_done()') >= 3
-    app = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     assert 'def notify_lab_done' in app
 
 
 def test_settings_rules_grouped_by_source():
-    text = (JSLIB / 'settings-page.ts').read_text(encoding='utf-8')
+    # ★ 规则表渲染已拆到设置页懒加载子页 panel ✓
+    text = (JSLIB / 'settings-pages-panel.ts').read_text(encoding='utf-8')
     assert '按来源分组' in text
     assert 'const order: string[] = [];' in text
     assert '`${group}（${items.length}）`' in text

@@ -138,7 +138,7 @@ def test_status_text_is_not_overwritten_by_transport_name():
     source = APP_TS.read_text(encoding='utf-8')
     assert 'private serverStatus' in source
     assert "case 'status':" in source
-    assert 'this.serverStatus = String(patch.text' in source
+    assert "this.serverStatus = backendText(patch, 'text');" in source
     assert '${this.serverStatus} · ${transport.kind}' in source
 
 

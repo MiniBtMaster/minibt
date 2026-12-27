@@ -15,8 +15,16 @@ from __future__ import annotations
 
 import pathlib
 
+import pytest
+
 WINDOW = (pathlib.Path(__file__).resolve().parents[1] / 'miniqt' / 'app'
           / 'windows' / 'pylightcharts_window.py')
+
+# ★ miniqt 整包已移除（看盘窗口改成 minibt.desk 的 TS/DOM 实现）→
+#   这份源码守卫测试的目标文件不存在了，整文件 skip ✓
+if not WINDOW.exists():                                  # pragma: no cover
+    pytest.skip('miniqt 已移除：pylightcharts_window.py 不存在',
+                allow_module_level=True)
 
 
 def _source() -> str:

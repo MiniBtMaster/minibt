@@ -79,6 +79,7 @@ def test_desk_merges_localdatas_externals(tmp_path, monkeypatch):
     """desk 启动时并入 `LocalDatas` 登记的外部路径（重开 desk 自动读到 ✓）"""
     source = (pathlib.Path(__file__).resolve().parents[1]
               / 'minibt' / 'desk' / 'local_data.py').read_text(encoding='utf-8')
-    assert 'from ..data.tools import external_paths' in source
+    assert 'def _external_paths() -> list[str]:' in source
+    assert 'datas_external.json' in source
     assert 'if os.path.isfile(folder):' in source
-    assert 'add_external(folder, rewrite=True)' in source
+    assert 'folder not in self.folders' in source

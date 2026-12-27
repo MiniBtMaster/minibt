@@ -1,0 +1,14 @@
+{
+  "id": "pack.example",
+  "type": "module",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "entry": "example_plugin:Module",
+  "permissions": [
+    "ui"
+  ],
+  "capabilities": {
+    "ui": true,
+    "label": "Example Module"
+  }
+}

@@ -1,0 +1,4 @@
+# Python F 类静态检查基线快照（第二十八期）
+# 用法：python scripts/check_py_flakes.py --baseline tests/pyflakes_baseline.txt
+# 规则只允许减少（减少后可重新 --write-baseline 收紧）✓
+# select: F811,F821,F841

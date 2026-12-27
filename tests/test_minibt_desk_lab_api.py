@@ -23,11 +23,14 @@ from minibt.desk import protocol
 def test_endpoints_match_the_plan():
     names = lab_api.names()
     assert names == ['lab_factor', 'lab_factor_corr', 'lab_factor_combine',
-                     'lab_allocation', 'lab_columns',
+                     'lab_allocation', 'lab_apply_run', 'lab_signal_study',
+                     'lab_columns',
                      'lab_local_data', 'lab_local_tdx', 'lab_job_start',
-                     'lab_job_status', 'lab_job_cancel', 'lab_contract_info',
+                     'lab_job_status', 'lab_job_cancel', 'lab_job_queue',
+                     'lab_notebook', 'lab_contract_info',
                      'lab_indicator_catalog', 'lab_indicator_probe',
                      'lab_overfit', 'lab_scan', 'lab_walkforward',
+                     'lab_lookahead', 'lab_snapshot',
                      'lab_gate', 'lab_pipeline', 'lab_ledger', 'lab_wizard',
                      'lab_charts', 'lab_analyze', 'lab_summary',
                      'lab_strategy_backtest', 'lab_strategy_optimize',
@@ -360,6 +363,12 @@ def test_scan_plateau_detects_plateau_and_spike(tmp_path):
     # 整张表带回去给前端画热力图 ✓
     assert len(payload['rows']) == 25
     assert set(payload['rows'][0]) >= {'length1', 'length2', 'sharpe'}
+    assert payload['grid']['best_params'] == {'length1': 2, 'length2': 2}
+    assert len(payload['grid']['cells']) == 25
+    cell = lab_api.scan_plateau({'scan': str(path), 'row': 12})
+    assert cell['cell']['params'] == {'length1': 2, 'length2': 2}
+    assert cell['cell']['rank'] == 1
+    assert cell['cell']['metrics']['sharpe'] == pytest.approx(1.0)
 
     spike = frame.copy()
     spike['sharpe'] = 0.3

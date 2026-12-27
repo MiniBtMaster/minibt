@@ -109,7 +109,7 @@ def test_overlay_stays_in_main_pane(chart):
 
 def test_rsi_creates_its_own_pane(chart):
     chart.captured.clear()
-    rsi = chart.add_rsi(length=14)
+    chart.add_rsi(length=14)
     scripts = '\n'.join(chart.captured)
     assert '"addPane"' in scripts
     assert '"RSI 14"' in scripts

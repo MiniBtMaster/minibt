@@ -1,0 +1,265 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  # ------------------------------------------------------------------
+  # Build the JS bridge + engine bundle from source, and make sure the
+  # committed artifacts match (so `pip install` works without node).
+  # ------------------------------------------------------------------
+  js:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install JS dependencies
+        working-directory: jslib
+        run: npm ci
+      - name: Build bundle
+        working-directory: jslib
+        run: npm run build
+      - name: JS unit tests
+        working-directory: jslib
+        run: npm test
+      - name: Route entry budget
+        working-directory: jslib
+        run: npm run route-budget
+      - name: Lazy chunk manifest check
+        working-directory: jslib
+        run: npm run check:chunks
+      - name: Holiday calendar drift check
+        working-directory: jslib
+        run: npm run check:holidays
+      - name: Editor chunk budget (gzip <= 400 KB)
+        working-directory: jslib
+        run: npm run budget
+      - name: Editor performance baseline (report)
+        working-directory: jslib
+        run: npm run baseline
+      - name: Fail if the committed bundle is stale
+        run: |
+          if ! git diff --exit-code -- pylightcharts/js; then
+            echo "::error::pylightcharts/js is out of date - run 'npm run build' in jslib/ and commit the result"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: js-assets
+          path: pylightcharts/js
+
+  # ------------------------------------------------------------------
+  # Python static checks: undefined names / unused locals in desk mixins.
+  # 说明：不强制 F401（mixin 模块会 re-export 其它域用到的 helper）。
+  # ------------------------------------------------------------------
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 增量检查需要完整的 git 历史（用于 git diff <base>..HEAD）
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install ruff
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ruff
+      - name: Desk undefined-name / unused-local check
+        run: ruff check --select F811,F821,F841 minibt/desk
+      # ★ 全仓增量护栏（minibt/ + pylightcharts/ + tests/ + scripts/）：
+      #   只检查本次改动过的 .py，新代码的漏导入 / 局部遮蔽立即阻断 ✓
+      - name: Incremental F811/F821/F841 guard (changed .py files)
+        run: |
+          BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
+          python scripts/check_py_flakes.py --base "$BASE"
+      # 未使用导入（F401）存量较多：改动的文件先报告不阻断，后续逐步收紧 ✓
+      - name: Incremental unused-import (F401) report (non-blocking)
+        continue-on-error: true
+        run: |
+          BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
+          python scripts/check_py_flakes.py --base "$BASE" --select F401
+      # ★ 存量 F 类基线快照（第二十八期）：只允许减少，不允许增长 ✓
+      - name: F811/F821/F841 baseline guard (repo-wide, no growth)
+        run: |
+          python scripts/check_py_flakes.py \
+            --baseline tests/pyflakes_baseline.txt
+      # F401 也纳入基线（第二十九期）：存量多但只允许减少 ✓
+      - name: F401 baseline guard (repo-wide, no growth)
+        run: |
+          python scripts/check_py_flakes.py --select F401 \
+            --baseline tests/pyflakes_f401_baseline.txt
+      - name: Full-repo F811/F821/F841/F401 report (non-blocking)
+        continue-on-error: true
+        run: |
+          python scripts/check_py_flakes.py --all \
+            --select F811,F821,F841,F401 --statistics
+
+  # ------------------------------------------------------------------
+  # Unit tests on every OS / supported python.
+  # ------------------------------------------------------------------
+  test:
+    needs: js
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ['3.9', '3.12']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: js-assets
+          path: pylightcharts/js
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]"
+      - name: Unit tests
+        run: pytest -q -m "not slow"
+
+  # ------------------------------------------------------------------
+  # Browser end-to-end: real rendering in headless Chromium.
+  # ------------------------------------------------------------------
+  e2e:
+    needs: js
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: js-assets
+          path: pylightcharts/js
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[e2e]"
+          playwright install --with-deps chromium
+      - name: Headless render tests
+        run: pytest tests/test_headless.py -q
+      - name: Browser smoke test
+        run: python tests/e2e/smoke.py
+      - name: Editor interaction E2E
+        run: python tests/e2e/editor_e2e.py
+      - name: Editor secondary panels E2E
+        run: python tests/e2e/editor_secondary_e2e.py
+
+  # ------------------------------------------------------------------
+  # Docs: API reference must be regenerated and the site must build.
+  # ------------------------------------------------------------------
+  docs:
+    needs: js
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: js-assets
+          path: pylightcharts/js
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[docs]"
+      - name: API reference is up to date
+        run: |
+          python scripts/gen_api_docs.py
+          if ! git diff --exit-code -- docs/api.md; then
+            echo "::error::docs/api.md is stale - run 'python scripts/gen_api_docs.py'"
+            exit 1
+          fi
+      - name: Build the site
+        run: mkdocs build --strict
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site
+
+  # ------------------------------------------------------------------
+  # Build a wheel and verify the JS assets ship inside it.
+  # ------------------------------------------------------------------
+  package:
+    needs: js
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: js-assets
+          path: pylightcharts/js
+      - name: Install build tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install build pytest twine
+      - name: Build wheel + sdist
+        run: python -m build
+      - name: Verify version consistency
+        run: python scripts/prepare_release.py --check-version --quiet
+      - name: Verify the sdist is a self-testable source tree
+        run: python scripts/check_sdist.py
+      - name: Verify the committed performance baseline
+        run: python scripts/check_perf_baseline.py --quiet
+      - name: Generate dist checksums
+        run: |
+          cd dist
+          sha256sum *.whl *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Generate release notes and verify checksums
+        run: python scripts/release_notes.py --dist dist --out dist/RELEASE_NOTES.md
+      - name: Run twine check
+        run: python -m twine check dist/*.whl dist/*.tar.gz
+      - name: Verify the wheel contains the JS assets and the subpackages
+        run: |
+          python - <<'PY'
+          import glob, zipfile, sys
+          wheel = glob.glob('dist/*.whl')[0]
+          names = set(zipfile.ZipFile(wheel).namelist())
+          required = ['bundle.js', 'lightweight-charts.js', 'index.html', 'styles.css']
+          missing = [n for n in required if f'pylightcharts/js/{n}' not in names]
+          # `pylightcharts.panels` is a subpackage: a wheel built with a bare
+          # `packages = ["pylightcharts"]` silently drops it.
+          subpackages = ['panels/__init__.py', 'panels/data_grid.py',
+                         'panels/sparkline.py']
+          missing += [n for n in subpackages if f'pylightcharts/{n}' not in names]
+          if missing:
+              print(f'::error::missing from wheel: {missing}')
+              sys.exit(1)
+          print(f'{wheel}: all JS assets + subpackages present')
+          PY
+      - name: Install the wheel in a clean environment and import it
+        run: |
+          python -m venv /tmp/verify
+          /tmp/verify/bin/python -m pip install --upgrade pip
+          /tmp/verify/bin/pip install dist/*.whl
+          /tmp/verify/bin/python -c "import pylightcharts, os; from pylightcharts.headless import HeadlessChart; print('imported', pylightcharts.__file__)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perf-baseline
+          path: _ab_shell/perf_baseline.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: |
+            dist/RELEASE_NOTES.md
+            dist/SHA256SUMS.txt

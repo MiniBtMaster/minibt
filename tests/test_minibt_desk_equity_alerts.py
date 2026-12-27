@@ -190,13 +190,19 @@ def test_snapshot_has_equity_and_settings(desk):
 
 
 def test_settings_page_has_curve_and_keywords():
-    text = (JSLIB / 'settings-page.ts').read_text(encoding='utf-8')
-    for token in ('_renderEquityCurve', 'desk-settings-equity', 'setEquity',
+    # ★ 2026-12-26：净值曲线 / 资讯关键词的 UI 已从 `settings-page.ts` 拆进
+    #   `settings-pages-panel.ts`（函数名也从 `_renderEquityCurve` →
+    #   `renderEquityCurve`）→ 断言跟着新家走，别盯死旧文件 ✗
+    text = (JSLIB / 'settings-pages-panel.ts').read_text(encoding='utf-8')
+    for token in ('renderEquityCurve', 'desk-settings-equity',
                   'ops_equity', '资讯关键词', '保存关键词'):
         assert token in text, token
+    # `setEquity` 的「入口」还在 settings-page.ts（补丁落到那里）✓
+    page = (JSLIB / 'settings-page.ts').read_text(encoding='utf-8')
+    assert 'setEquity(payload' in page
     app = (JSLIB / 'app.ts').read_text(encoding='utf-8')
     assert "case 'ops_equity':" in app
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-settings-equity' in css
 
 

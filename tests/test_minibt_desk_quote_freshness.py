@@ -147,3 +147,15 @@ def test_refresh_tabs_uses_valid_bar_count_for_full_replace():
     assert "_note_kline_state" in source
     # 旧的「按 len(frame) 判长度」逻辑已经不能再出现 ✓
     assert "_kline_frame_len') or 0)" not in source
+
+
+def test_kline_signature_requires_valid_close():
+    """占位表即使 datetime 有值，只要 close 还是 NaN 也不算有效 K 线 ✓"""
+    from minibt.desk.app import _kline_signature
+
+    frame = _frame({
+        'datetime': [1_700_000_000_000_000_000,
+                     1_700_000_060_000_000_000],
+        'close': [float('nan'), float('nan')],
+    })
+    assert _kline_signature(frame) == (0, 0, 0)

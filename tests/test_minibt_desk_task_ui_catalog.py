@@ -31,8 +31,7 @@ def desk(tmp_path, monkeypatch):
 # ------------------------------------------------------------ 工具目录
 def test_ui_catalog_covers_every_tool():
     rows = desk_tools.ui_catalog()
-    # v1.3.9：新增 desk_local_account → 75
-    assert len(rows) == len(desk_tools.NAMES) == 75
+    assert len(rows) == len(desk_tools.NAMES) == 80
     for row in rows:
         assert row['name'].startswith('desk_')
         assert row['description']
@@ -79,7 +78,7 @@ def test_ops_catalog_command(desk):
     patch = [item for item in desk.pushes
              if isinstance(item, dict)
              and item.get('type') == 'ops_catalog'][-1]
-    assert len(patch['tools']) == 75
+    assert len(patch['tools']) == len(desk_tools.NAMES)
     assert len(patch['builtins']) == 5
     assert patch['builtins'][0]['usage']
     # 第二次用缓存（同一个对象，不重新算 ✓）
@@ -118,7 +117,7 @@ def test_app_ts_routes_catalog():
 
 
 def test_css_has_help_panel():
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     for token in ('.desk-suite-doc', '.desk-suite-kv',
                   '.desk-suite-help-card', '.desk-suite-help-code'):
         assert token in css, token

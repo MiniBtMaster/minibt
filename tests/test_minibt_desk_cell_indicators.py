@@ -133,6 +133,71 @@ def test_cell_bars_and_indicators_update_only_when_data_changes(
                for item in again)
 
 
+def test_cell_indicator_uses_tail_patch_on_same_bar(tmp_path, monkeypatch):
+    """格 2..N 同一根 K 线内指标走 mode='last' 增量，配置变化时回退整推 ✓"""
+    pd = pytest.importorskip('pandas')
+    np = pytest.importorskip('numpy')
+    desk = _desk(tmp_path, monkeypatch)
+    frame = _frame(np, pd)
+    feed = _Feed(frame)
+    desk.futures = feed
+    desk.feeds = [feed]
+    desk.offline = False
+    tab = _two_cell(desk, [{'key': 'MA', 'params': {}}])
+    info = desk.tabs[tab]
+
+    desk._push_cell_bars(tab, info)
+    first = [item for item in _patches(desk)
+             if item.get('type') == 'indicator' and item.get('cell') == 1]
+    assert first and first[-1].get('mode') != 'last'
+    assert len(first[-1]['items'][0]['data']) > 2
+
+    # 同一根 K 线最后一根 close 变化 → 只推尾部 1 点
+    close = np.array(frame['close'], dtype=float)
+    close[-1] += 0.5
+    feed.frame = _frame(np, pd, close=close)
+    info['_cell_ind_at'] = {1: 0.0}
+    desk.sent.clear()
+    desk._push_cell_bars(tab, info)
+    second = [item for item in _patches(desk)
+              if item.get('type') == 'indicator' and item.get('cell') == 1]
+    assert second and second[-1].get('mode') == 'last'
+    patch = second[-1]
+    assert patch.get('cell') == 1 and patch.get('symbol') == tab
+    assert patch.get('cycle') == 60
+    assert all(len(item.get('data') or []) == 1
+               for item in patch.get('items') or [])
+    # 后端缓存仍是完整序列（下一次策略补丁 / 回退整推不能丢历史 ✓）
+    assert len(info['_cell_items'][1][0]['data']) > 2
+    assert info['_cell_items'][1][0]['data'][-1][0] == \
+        patch['items'][0]['data'][-1][0]
+
+    # 改指标配置 → 增量对不上 → 必须回退完整补丁
+    info['layout']['cells'][1]['indicators'].append(
+        {'key': 'EMA', 'params': {}})
+    close2 = np.array(feed.frame['close'], dtype=float)
+    close2[-1] += 0.5
+    feed.frame = _frame(np, pd, close=close2)
+    info['_cell_ind_at'] = {1: 0.0}
+    desk.sent.clear()
+    desk._push_cell_bars(tab, info)
+    third = [item for item in _patches(desk)
+             if item.get('type') == 'indicator' and item.get('cell') == 1]
+    assert third and third[-1].get('mode') != 'last'
+    assert len(third[-1].get('items') or []) >= 2
+
+    # 状态失效后（重连 / 切页）下一拍必须重新整推基线
+    desk._resync_active_tab(f'chart:{tab}', tab)
+    assert '_cell_full_items' not in desk.tabs[tab]
+    info = desk.tabs[tab]
+    info['_cell_ind_at'] = {1: 0.0}
+    desk.sent.clear()
+    desk._push_cell_bars(tab, info)
+    fourth = [item for item in _patches(desk)
+              if item.get('type') == 'indicator' and item.get('cell') == 1]
+    assert fourth and fourth[-1].get('mode') != 'last'
+
+
 def test_cell_placeholder_data_pushes_nothing(tmp_path, monkeypatch):
     pd = pytest.importorskip('pandas')
     np = pytest.importorskip('numpy')

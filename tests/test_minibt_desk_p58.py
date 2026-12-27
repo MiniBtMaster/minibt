@@ -25,7 +25,8 @@ def test_zoom_uses_transform_and_fills():
 
 # ------------------------------------------------------- ② 系统目录
 def test_system_dir_menu():
-    panel = (DESK_TS / 'editor-panel.ts').read_text(encoding='utf-8')
+    panel = ((DESK_TS / 'editor-panel.ts').read_text(encoding='utf-8')
+             + (DESK_TS / 'i18n.ts').read_text(encoding='utf-8'))
     assert "'系统目录 ▾'" in panel
     assert "'系统个人指标（personal/indicators）'" in panel
     assert "'系统个人策略（personal/strategies）'" in panel

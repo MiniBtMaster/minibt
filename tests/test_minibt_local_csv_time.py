@@ -142,3 +142,14 @@ def test_backtest_runs_with_ns_datetime_csv(tmp_path):
     assert str(seen['dtype']) == 'datetime64[ns]'
     assert int(seen['bars']) > 200, seen
     assert np.isfinite(float(frame['close'].iloc[0]))
+
+
+def test_helpers_datetime64_not_shifted_by_timezone():
+    """KLine / 策略指标线：naive datetime64 不能再走 UTC→本地时区（+8h）✓
+
+    否则策略指标线比本地 CSV K 线晚 8 小时 → 图上出现时间缺口 / 线错位。
+    """
+    from minibt.indicators.helpers import _fast_time_to_datetime
+    series = pd.Series(pd.to_datetime(['2025-04-02 11:15:00']))
+    out = _fast_time_to_datetime(series)
+    assert str(out.iloc[0]) == '2025-04-02 11:15:00'

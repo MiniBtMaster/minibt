@@ -171,7 +171,11 @@ def test_frontend_layout_presets_disabled_by_strategy():
     assert 'strategyContracts' in page
     # 预设 / 已保存布局都按策略禁用更小的布局 ✓
     assert 'disabled: !!this.strategyCells' in page
-    assert page.count('item.cells.length < this.strategyCells') >= 2
+    # ★ 2026-12-26：工具栏布局菜单改成 `openLayoutPicker` 后，禁用分三处：
+    #   右键菜单（预设）· 已保存布局（按格数）· picker 自己拿 strategyCells ✓
+    assert page.count('item.cells.length < this.strategyCells') >= 1
+    assert page.count('count < this.strategyCells') >= 1
+    assert 'strategyCells: this.strategyCells' in page
     # 兜底：setLayoutSpec 里也拦一下 ✓
     assert '策略需要 ${this.strategyCells} 个图表，不能切到更少的布局' in page
     # 右键菜单的布局子菜单同一份（带禁用 ✓）
@@ -188,14 +192,17 @@ def test_frontend_layout_presets_disabled_by_strategy():
 def test_frontend_keeps_cell_symbols_on_layout_change():
     """换布局不再把所有格重置成主合约（否则策略两格同一个合约 ✗）"""
     page = _read('chart-page.ts')
-    block = page.split('private _buildCells(): void {', 1)[1][:5000]
+    # ★ 代码往后长了（`_buildCells` 里多了画线 / 表格逻辑）→ 窗口放大 ✓
+    block = page.split('private _buildCells(): void {', 1)[1][:14000]
     assert 'const oldSymbols = this.cellSymbols.slice();' in block
-    assert 'this.cellSymbols.push(oldSymbols[index] || oldSymbols[0]' in block
+    # ★ 现在沿用「当前格」的合约（`currentSymbol`），语义同 `oldSymbols[0]` ✓
+    assert 'this.cellSymbols.push(oldSymbols[index] || currentSymbol)' in block
 
 
 def test_frontend_local_layout_syncs_cells():
     page = _read('local-chart-page.ts')
-    block = page.split('setLayoutSpec(spec: DeskLayoutSpec, sync = true): void {',
-                       1)[1][:4000]
+    # ★ 签名多了 `done?: () => void`（两行写法）→ 用签名前缀切 ✓
+    block = page.split('setLayoutSpec(spec: DeskLayoutSpec, sync = true,',
+                       1)[1][:12000]
     assert 'if (sync) {' in block
     assert "this.options.onCommand?.('local_cells', {" in block

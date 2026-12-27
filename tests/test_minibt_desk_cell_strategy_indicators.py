@@ -133,8 +133,8 @@ def _keys(patch):
 
 def test_cell_indicators_patch_keeps_strategy_lines(tmp_path, monkeypatch):
     """格 2 的指标补丁**必须**同时带策略线（否则均线被清掉 ✗）"""
-    pd = pytest.importorskip('pandas')
-    np = pytest.importorskip('numpy')
+    pytest.importorskip('pandas')
+    pytest.importorskip('numpy')
     desk = _desk(tmp_path, monkeypatch)
     tab, info = _two_cell_with_strategy(desk, [{'key': 'MA', 'params': {}}])
 
@@ -151,8 +151,8 @@ def test_cell_indicators_patch_keeps_strategy_lines(tmp_path, monkeypatch):
 
 def test_cell_bars_patch_keeps_strategy_lines(tmp_path, monkeypatch):
     """节拍器推格 2 的 K 线 + 指标时，同样不能丢策略线 ✓"""
-    pd = pytest.importorskip('pandas')
-    np = pytest.importorskip('numpy')
+    pytest.importorskip('pandas')
+    pytest.importorskip('numpy')
     desk = _desk(tmp_path, monkeypatch)
     tab, info = _two_cell_with_strategy(desk, [{'key': 'MA', 'params': {}}])
 
@@ -166,8 +166,8 @@ def test_cell_bars_patch_keeps_strategy_lines(tmp_path, monkeypatch):
 
 def test_strategy_patch_keeps_added_indicators(tmp_path, monkeypatch):
     """策略补丁（每拍）也要带**已加的指标**，不能只推策略线 ✓"""
-    pd = pytest.importorskip('pandas')
-    np = pytest.importorskip('numpy')
+    pytest.importorskip('pandas')
+    pytest.importorskip('numpy')
     desk = _desk(tmp_path, monkeypatch)
     tab, info = _two_cell_with_strategy(desk, [{'key': 'MA', 'params': {}}])
 
@@ -197,8 +197,8 @@ def test_strategy_patch_keeps_added_indicators(tmp_path, monkeypatch):
 
 def test_remove_indicator_keeps_strategy_lines(tmp_path, monkeypatch):
     """格 2 删掉指标：策略均线不能跟着消失 ✓"""
-    pd = pytest.importorskip('pandas')
-    np = pytest.importorskip('numpy')
+    pytest.importorskip('pandas')
+    pytest.importorskip('numpy')
     desk = _desk(tmp_path, monkeypatch)
     tab, info = _two_cell_with_strategy(desk, [{'key': 'MA', 'params': {}}])
 
@@ -213,8 +213,8 @@ def test_remove_indicator_keeps_strategy_lines(tmp_path, monkeypatch):
 
 def test_add_indicator_to_cell_keeps_strategy_lines(tmp_path, monkeypatch):
     """「加到图表」落到格 2：推回去的补丁同样带策略线 ✓"""
-    pd = pytest.importorskip('pandas')
-    np = pytest.importorskip('numpy')
+    pytest.importorskip('pandas')
+    pytest.importorskip('numpy')
     desk = _desk(tmp_path, monkeypatch)
     tab, info = _two_cell_with_strategy(desk, [])
 
@@ -250,8 +250,8 @@ def test_custom_indicator_merge_keeps_strategy_lines(tmp_path, monkeypatch):
     """
     import time
 
-    pd = pytest.importorskip('pandas')
-    np = pytest.importorskip('numpy')
+    pytest.importorskip('pandas')
+    pytest.importorskip('numpy')
     desk = _desk(tmp_path, monkeypatch)
     tab, info = _two_cell_with_strategy(
         desk, [{'key': 'tv:ADX', 'params': {}}])
@@ -265,10 +265,13 @@ def test_custom_indicator_merge_keeps_strategy_lines(tmp_path, monkeypatch):
                         }])
 
     desk._push_cell_indicators(tab, info)
-    pending = _cell_patch(desk, 1)
-    assert pending.get('pending') is True, '完整库指标先标 pending ✓'
-    assert any(key.startswith('editor:test1:') for key in _keys(pending)), \
-        'pending 补丁也要带策略线（否则这一拍均线就没了 ✗）'
+    # ★ 设计已调整：pending 快照不推给前端（避免与后台完整版交替到达导致
+    #   副图闪烁）；只记状态，策略补丁据此补完整补丁 ✓
+    pending_patch = _cell_patch(desk, 1)
+    assert pending_patch.get('pending') is not True, 'pending 快照不再下发给前端 ✓'
+    assert (info.get('_cell_pending') or {}).get(1) is True, \
+        '完整库指标后台算时记 pending 状态 ✓'
+    assert _keys(pending_patch) == [], 'pending 时不下发空指标补丁 ✓'
 
     # ★ 后台线程的补丁先进 `_outbox`，由主线程 `flush_outbox()` 统一发
     #   （Qt 的 runJavaScript 不能跨线程调用 ✓）→ 这里轮询「算完 + 发出去」✓

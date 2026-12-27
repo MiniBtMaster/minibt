@@ -151,7 +151,7 @@ def test_fit_preview_pixmap_scales_into_box():
     from PyQt6.QtCore import QSize
     from PyQt6.QtGui import QColor, QPixmap
     from PyQt6.QtWidgets import QApplication
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
     from miniqt.app.components.indicator_card import (
         fit_preview_pixmap, make_placeholder_pixmap, PREVIEW_WIDTH,
         PREVIEW_HEIGHT)
@@ -410,7 +410,7 @@ def test_centered_body_width_logic():
     """下方内容宽度：不超过固定上限；窄窗口时跟着缩并居中 ✓。"""
     pytest.importorskip('PyQt6')
     from PyQt6.QtWidgets import QApplication, QWidget
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
     from miniqt.app.windows.indicator_detail_tab import (
         CONTENT_MAX_WIDTH, CONTENT_MARGIN, CONTENT_MIN_WIDTH, _CenteredBody)
 

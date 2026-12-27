@@ -124,5 +124,5 @@ def test_frontend_has_target_selector_and_restart():
                    'data-opt-target-reset', '_optSettingsHtml',
                    'target_options', '最多 ${OPT_TARGET_SLOTS} 个'):
         assert marker in page, marker
-    css = _read(JSLIB / 'desk.css')
+    css = (_read(JSLIB / 'desk.css') + _read(JSLIB / 'desk-pages.css'))
     assert '.desk-strategy-opt-targets' in css

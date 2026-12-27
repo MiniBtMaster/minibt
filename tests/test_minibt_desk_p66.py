@@ -120,8 +120,10 @@ def test_clear_all_removes_both(tmp_path, monkeypatch):
 
 def test_async_custom_patch_keeps_strategy():
     """完整库是后台算的：旧快照不能把策略冲掉（P66 bug ✗）"""
-    app = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
-    body = app.split('def _compute_custom', 1)[1][:2600]
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
+    body = app.split('def _compute_custom', 1)[1].split(
+        '\n    def _drop_failed_indicators', 1)[0]
     assert "latest = self.tabs.get(symbol) or {}" in body
     assert "strategy_items = list(latest.get('strategy_items') or [])" in body
     assert "merged['items'] = strategy_items + list(" in body
@@ -133,10 +135,10 @@ def test_remove_menu_lists_strategy_and_builtin():
     block = block.split('/** 指标 key → 菜单上的一行文字', 1)[0]
     # 策略**单独一条**（页面级；点它 = 删除策略 ✓）
     assert '策略 · ' in block and 'removeStrategy' in block
-    assert 'this.removeStrategy(this.activeCell)' in block
+    assert 'this.removeStrategy(cell)' in block
     # 内置 / 目录 / 个人指标都按 `source` 列出来（跳过策略线 ✓）
     assert "key.startsWith('editor:')" in block
-    assert '删除全部指标' in block
+    assert '移除所有指标' in block
     # 前端也记策略名（`payload.strategy` ✓）
     assert "this.cellStrategy[cell] = String(" in page
     assert "'remove_strategy'" in page

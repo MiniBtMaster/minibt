@@ -325,7 +325,7 @@ def test_indicator_delete_uses_tab_symbol_not_cell_symbol():
     page = _read('jslib/src/desk/chart-page.ts')
     block = page.split('removeIndicator(source: string', 1)[1].split(
         '// 本格立即先撤掉', 1)[0]
-    assert 'symbol: this.options.symbol, key: source, cell' in block
+    assert 'symbol: this.options.symbol, key: identity || source, cell' in block
     assert 'symbolForCell(cell)' not in block
 
 
@@ -421,7 +421,10 @@ def test_realtime_layout_save_frontend_sends_cells():
     page = _read('jslib/src/desk/chart-page.ts')
     block = page.split('openSaveLayout(): void {', 1)[1].split(
         'openLayoutManager(): void', 1)[0]
-    assert 'indicators: rows.map' in block
-    assert 'layer?.styleOf?.(key)' in block
-    assert 'visible: style.visible' in block
-    assert 'cells,' in block
+    assert 'const cells = this._layoutCellsPayload();' in block
+    assert "onCommand?.('layout_save'" in block
+    cells = page.split('private _layoutCellsPayload()', 1)[1][:2400]
+    assert 'this._workspaceIndicators(index).map' in cells
+    assert 'layer?.styleOf?.(lineKey)' in cells
+    assert 'visible: style.visible' in cells
+    assert 'cells: this._layoutCellsPayload()' in page

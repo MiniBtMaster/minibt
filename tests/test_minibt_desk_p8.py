@@ -248,7 +248,9 @@ def test_personal_menu_and_drop(personal_dirs):
     desk.sender = desk.sent.append
     desk._booted = True
     desk.handle(protocol.encode_command({'cmd': 'personal_menu'}))
-    patch = json.loads(desk.sent[-1][len('window.__desk.applyPatch('):-2])
+    patches = [json.loads(script[len('window.__desk.applyPatch('):-2])
+               for script in desk.sent]
+    patch = next(p for p in patches if p.get('type') == 'personal_menu')
     assert patch['type'] == 'personal_menu'
     assert patch['items'][0]['category'] == 'my_inds'
 
@@ -341,7 +343,8 @@ def test_cli_offline_starts():
     from minibt.desk.app import Desk
 
     started = []
-    original = Desk.run
+    had_own = 'run' in Desk.__dict__
+    original = Desk.__dict__.get('run')
 
     def fake_run(self, **kwargs):
         started.append(True)
@@ -351,7 +354,13 @@ def test_cli_offline_starts():
         assert cli.main(['desk', '--offline']) == 0
         assert started == [True]
     finally:
-        Desk.run = original
+        if had_own:
+            Desk.run = original
+        else:
+            try:
+                delattr(Desk, 'run')
+            except AttributeError:
+                pass
 
 
 def test_cli_help_and_scripts_entry():
@@ -403,9 +412,15 @@ class _QuoteFeed:
         return _frame()
 
 
-def _alert_desk(tmp_path):
+def _alert_desk(tmp_path, monkeypatch=None):
     from minibt.desk.app import Desk
+    from minibt.desk import user_prefs as up
 
+    if monkeypatch is not None:
+        monkeypatch.setattr(up, 'ALERTS_FILE', str(tmp_path / 'alerts.json'))
+        monkeypatch.setattr(up, 'PREFS_FILE', str(tmp_path / 'prefs.json'))
+        up._SETTINGS_CACHE['sig'] = None
+        up._SETTINGS_CACHE['values'] = None
     desk = Desk(offline=True, allow_trading=False)
     desk.sent = []
     desk.sender = desk.sent.append
@@ -418,8 +433,8 @@ def _alert_desk(tmp_path):
     return desk
 
 
-def test_add_check_and_drop_alert(tmp_path):
-    desk = _alert_desk(tmp_path)
+def test_add_check_and_drop_alert(tmp_path, monkeypatch):
+    desk = _alert_desk(tmp_path, monkeypatch)
     desk.handle(protocol.encode_command({
         'cmd': 'add_alert',
         'payload': {'symbol': 'SHFE.rb2610', 'price': 3600.0,
@@ -449,8 +464,8 @@ def test_add_check_and_drop_alert(tmp_path):
     assert desk.alerts == []
 
 
-def test_alert_not_triggered_when_far(tmp_path):
-    desk = _alert_desk(tmp_path)
+def test_alert_not_triggered_when_far(tmp_path, monkeypatch):
+    desk = _alert_desk(tmp_path, monkeypatch)
     desk.futures.last = 3500.0
     desk.handle(protocol.encode_command({
         'cmd': 'add_alert',
@@ -462,8 +477,8 @@ def test_alert_not_triggered_when_far(tmp_path):
     assert 'alert_fired' not in kinds
 
 
-def test_bad_alert_price_rejected(tmp_path):
-    desk = _alert_desk(tmp_path)
+def test_bad_alert_price_rejected(tmp_path, monkeypatch):
+    desk = _alert_desk(tmp_path, monkeypatch)
     desk.handle(protocol.encode_command({
         'cmd': 'add_alert', 'payload': {'symbol': 'SHFE.rb2610',
                                         'price': 'abc'}}))
@@ -478,8 +493,10 @@ def test_layout_and_toolbox_sources():
         assert key in chart, key
     css = (REPO / 'pylightcharts' / 'js' / 'desk.css').read_text(encoding='utf-8')
     assert 'desk-chart-grid' in css and 'desk-chart-cell' in css
-    script = (REPO / 'pylightcharts' / 'js' / 'desk.js').read_text(
+    script = ''.join((REPO / 'pylightcharts' / 'js' / name).read_text(
         encoding='utf-8', errors='ignore')
+        for name in ('desk.js', 'desk-chart-core.js',
+                     'desk-chart.js', 'desk-local-chart.js'))
     for key in ('add_alert', 'alert_fired', 'desk-chart-grid'):
         assert key in script, key
 
@@ -579,7 +596,8 @@ def test_qt_argv_is_never_empty(monkeypatch):
 
 
 def test_run_qt_uses_non_empty_argv():
-    source = (REPO / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    source = legacy_app_source()
     assert 'QApplication(qt_argv())' in source     # 不再用空 argv ✓
     # 只允许出现在注释里（解释为什么必须非空），代码里不能再调用 ✓
     assert 'QApplication([])' not in source.split('def _run_qt')[1]

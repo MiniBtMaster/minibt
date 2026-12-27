@@ -2,6 +2,7 @@
 import pathlib
 
 import pytest
+from desk_source import legacy_app_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -13,7 +14,7 @@ def _read(name):
 # ------------------------------------------------------------ 行情泵
 def test_tick_pumps_tqsdk():
     """tqsdk 必须调 wait_update，否则行情永远不更新（用户实测冻在 10:30 ✗）"""
-    app = _read('minibt/desk/app.py')
+    app = legacy_app_source()
     assert 'def pump(self, timeout: float = None)' in app
     # ⚠ tqsdk 的 deadline 是**绝对时间戳**；富途 StockApi 是**秒数** ✓
     assert 'else time.time() + span)' in app
@@ -44,6 +45,9 @@ def test_pump_called_by_tick():
     desk.sent = []
     desk.sender = desk.sent.append
     desk._booted = True
+    # 行情泵线程是异步的；这里验 tick 是否同步推进 pump / deadline → 关掉
+    # 后台泵避免线程并发 wait_update 造成调用次数抖动 ✓
+    desk._ensure_market_pump = lambda: None
     desk.futures = type('F', (), {'api': FakeApi()})()
     desk.feeds = [desk.futures]
     desk._tick_at = 0

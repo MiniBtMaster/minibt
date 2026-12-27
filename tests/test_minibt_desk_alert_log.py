@@ -97,7 +97,7 @@ def test_alert_log_command(desk):
     assert patch['total'] == 1
     assert patch['items'][0]['title'].startswith('拒单')
     assert patch['stats']['total'] == 1
-    assert len(patch['catalog']) == 16           # 规则目录（下拉用）
+    assert len(patch['catalog']) == 17           # 规则目录（下拉用）
 
 
 def test_alert_log_clear_command(desk):
@@ -139,7 +139,7 @@ def test_alert_center_page_exists():
     assert '告警中心（历史告警 / 搜索）' in app
     assert "{ label: '告警中心'" in app
     assert "case 'ops_alert_log':" in app
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-log-day' in css and '.desk-log-row' in css
 
 
@@ -214,5 +214,5 @@ def test_alert_center_has_replay_and_chart():
     app = (JSLIB / 'app.ts').read_text(encoding='utf-8')
     assert 'onOpen: (symbol) => {' in app
     assert 'this.openChart(symbol);' in app
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-log-bars' in css and '.desk-log-bar .seg.error' in css

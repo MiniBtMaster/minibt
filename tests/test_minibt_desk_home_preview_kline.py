@@ -108,13 +108,17 @@ def test_frontend_home_preview_retries_empty_bars():
     assert 'private previewRetryLeft = 0;' in page
     assert 'private _schedulePreviewRetry(): void {' in page
     # 空数据到达 → 安排重试；有数据 → 清零 ✓
-    tail = page.split('setPreviewBars(payload', 1)[1][:900]
-    assert '_schedulePreviewRetry()' in tail
-    assert 'this.previewRetryLeft = 0;' in tail
+    # ★ 按**函数边界**取体（以前写死 `[:900]`：`setPreviewBars` 加了本地数据
+    #   分支后变长，断言就假失败 ✗）
+    body = page.split('setPreviewBars(payload', 1)[1].split(
+        'private _previewRow(', 1)[0]
+    assert '_schedulePreviewRetry()' in body
+    assert 'this.previewRetryLeft = 0;' in body
+    assert 'this.previewBars.length >= 2' in body
     # 打开 K 线开关 / 点合约 / 切周期都要强制重发一次 ✓
     assert 'this._requestBars(undefined, true);' in page
     assert 'this._requestBars(row, true);' in page
     assert 'force = false' in page
     # 占位样式
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-home-preview-wait {' in css

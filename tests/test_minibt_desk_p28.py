@@ -1,197 +1,161 @@
-"""P28：周期箭头 / 布局缩略 / Ticker 价格 / 目录改 IndicatorClass ✓"""
-import json
+# -*- coding: utf-8 -*-
+"""第二十八期：图表 / 设置英文词典懒加载 + 对话框预算 + 恢复兜底单测 + 基线护栏 ✓"""
+from __future__ import annotations
+
 import pathlib
 
-import pytest
-
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+DESK = ROOT / 'jslib' / 'src' / 'desk'
+JSLIB = ROOT / 'jslib'
 
 
-def _read(name):
-    return (ROOT / name).read_text(encoding='utf-8')
+def test_chart_dictionary_is_lazy_chunk():
+    common = (DESK / 'chart-common-bundle.ts').read_text(encoding='utf-8')
+    assert "from './i18n/chart-dict'" not in common
+    assert 'registerUiEnBundle(CHART_EN)' not in common
+    en_bundle = (DESK / 'chart-en-bundle.ts').read_text(encoding='utf-8')
+    assert 'registerUiEnBundle(CHART_EN)' in en_bundle
+    assert "setLazyEnDict('chart', CHART_EN)" in en_bundle
+    assert 'DeskChartEn' in en_bundle
+    loader = (DESK / 'chart-en-loader.ts').read_text(encoding='utf-8')
+    assert 'desk-chart-en.js' in loader
+    assert 'getAppLanguage() !== \'en\'' in loader
+    for name in ('chart-loader.ts', 'local-chart-loader.ts'):
+        text = (DESK / name).read_text(encoding='utf-8')
+        assert 'ensureChartEnDict()' in text, name
+    chart_dict = (DESK / 'i18n' / 'chart-dict.ts').read_text(encoding='utf-8')
+    assert "getLazyEnDict('chart')" in chart_dict
+    assert 'dict[raw]' in chart_dict
+    rollup = (JSLIB / 'rollup.config.mjs').read_text(encoding='utf-8')
+    assert 'chart-en-bundle' in rollup and 'desk-chart-en.js' in rollup
+    post = (JSLIB / 'scripts' / 'postbuild.mjs').read_text(encoding='utf-8')
+    assert 'desk-chart-en.js' in post
+    budget = (JSLIB / 'scripts' / 'check-route-budget.mjs').read_text(
+        encoding='utf-8')
+    assert "'desk-chart-en.js'" in budget
 
 
-# ------------------------------------------------------------ 周期箭头 / 布局缩略
-def test_cycle_and_layout_buttons_have_caret():
-    page = _read('jslib/src/desk/chart-page.ts')
-    assert 'desk-tool-caret' in page
-    assert "cycleArrow.textContent = '▾'" in page
-    assert "layoutCaret.textContent = '▾'" in page
-    css = _read('jslib/src/desk/desk.css')
-    assert '.desk-tool-caret' in css and '.desk-tool-arrow' in css
+def test_settings_dictionary_is_lazy_chunk():
+    page = (DESK / 'settings-page.ts').read_text(encoding='utf-8')
+    assert 'SETTINGS_EN' not in page
+    assert 'registerUiEnBundle(SETTINGS_EN)' not in page
+    assert "from './i18n/settings-dict'" in page
+    dict_src = (DESK / 'i18n' / 'settings-dict.ts').read_text(encoding='utf-8')
+    assert "getLazyEnDict('settings')" in dict_src
+    assert 'dict[filled] ?? dict[raw]' in dict_src
+    en_bundle = (DESK / 'settings-en-bundle.ts').read_text(encoding='utf-8')
+    assert 'registerUiEnBundle(SETTINGS_EN)' in en_bundle
+    assert "setLazyEnDict('settings', SETTINGS_EN)" in en_bundle
+    loader = (DESK / 'settings-en-loader.ts').read_text(encoding='utf-8')
+    assert 'desk-settings-en.js' in loader
+    app = (DESK / 'app.ts').read_text(encoding='utf-8')
+    assert 'ensureSettingsEnDict' in app
+    assert 'ensureChartEnDict' in app
+    assert 'preload?: () => Promise<unknown>' in app
+    assert '() => ensureSettingsEnDict()' in app
+    rollup = (JSLIB / 'rollup.config.mjs').read_text(encoding='utf-8')
+    assert 'settings-en-bundle' in rollup and 'desk-settings-en.js' in rollup
+    post = (JSLIB / 'scripts' / 'postbuild.mjs').read_text(encoding='utf-8')
+    assert 'desk-settings-en.js' in post
+    budget = (JSLIB / 'scripts' / 'check-route-budget.mjs').read_text(
+        encoding='utf-8')
+    assert "'desk-settings-en.js'" in budget
 
 
-def test_layout_menu_rows_show_summary():
-    page = _read('jslib/src/desk/chart-page.ts')
-    # 布局菜单只显示布局 / 合约 / 周期；指标和参数不再拼进 summary ✓
-    for key in ('row.desc', 'row.favorite', 'cycleLabel(cycle)'):
-        assert key in page, key
-    assert '${indicators}指标' not in page
+def test_en_dict_global_helper():
+    helper = (DESK / 'i18n' / 'en-dict-global.ts').read_text(encoding='utf-8')
+    assert 'export function setLazyEnDict' in helper
+    assert 'export function getLazyEnDict' in helper
+    assert 'export function hasLazyEnDict' in helper
+    assert '__deskLazyEnDicts' in helper
 
 
-# ------------------------------------------------------------ Ticker 价格
-class _Feed:
-    kind = 'futures'
-    api = None
-
-    def available(self):
-        return True
-
-    def quotes(self, keys):
-        return [{'symbol': key, 'name': '', 'last': 3600.0 + index,
-                 'chg': 12.0, 'chg_pct': 0.35, 'volume': 100 - index,
-                 'decimals': 0} for index, key in enumerate(keys)]
-
-    def spec(self, symbol):
-        return None
+def test_chart_dialogs_in_route_budget():
+    budget = (JSLIB / 'scripts' / 'check-route-budget.mjs').read_text(
+        encoding='utf-8')
+    assert "'desk-chart-dialogs.js': 30" in budget
+    assert "'desk-chart-core.js': 160" in budget
+    assert "'desk-chart-dialogs.js'" in budget
+    assert "'desk-chart-en.js'" in budget
 
 
-def _desk(tmp_path, monkeypatch):
-    from minibt.desk import app as appmod, user_prefs
-
-    monkeypatch.setattr(user_prefs, 'PREFS_FILE', str(tmp_path / 'p.json'))
-    desk = appmod.Desk(offline=True)
-    desk.sent = []
-    desk.sender = desk.sent.append
-    desk.futures = _Feed()
-    desk.feeds = [desk.futures]
-    desk.offline = False
-    desk._booted = True
-    return desk
-
-
-def test_ticker_gets_prices_from_quotes(tmp_path, monkeypatch):
-    """合约清单没有 last → 播放条不能只显示名字（用户实测 ✗）"""
-    desk = _desk(tmp_path, monkeypatch)
-    desk.visible = ['SHFE.rb2610']
-    desk._refresh_ticker([{'symbol': 'SHFE.rb2610', 'name': '螺纹钢2610'}])
-    patch = [json.loads(row[len('window.__desk.applyPatch('):-2])
-             for row in desk.sent if '"type":"ticker"' in row][-1]
-    assert patch['items'][0]['name'] == '螺纹钢2610'
-
-    desk.sent.clear()
-    desk._refresh_visible()            # 报价到了 → 顺带刷新播放条 ✓
-    patches = [json.loads(row[len('window.__desk.applyPatch('):-2])
-               for row in desk.sent if '"type":"ticker"' in row]
-    assert patches, '报价刷新后没有更新播放条'
-    item = patches[-1]['items'][0]
-    assert item['last'] == 3600.0
-    assert item['chg_pct'] == 0.35
-    assert item['decimals'] == 0
-    assert item['name'] == '螺纹钢2610'      # 中文名保留 ✓
+def test_settings_about_shows_recent_failures():
+    page = (DESK / 'settings-page.ts').read_text(encoding='utf-8')
+    assert 'clientFailures()' in page
+    assert "from './client-perf'" in page
+    assert "settingsT('最近失败记录')" in page
+    assert "settingsT('暂无失败记录')" in page
+    perf = (DESK / 'client-perf.ts').read_text(encoding='utf-8')
+    assert '__deskClientFailures' in perf
+    dict_src = (DESK / 'i18n' / 'settings-dict.ts').read_text(encoding='utf-8')
+    assert "'最近失败记录': 'Recent failures'" in dict_src
+    assert "'暂无失败记录': 'No failures recorded'" in dict_src
 
 
-def test_ticker_refresh_is_throttled(tmp_path, monkeypatch):
-    desk = _desk(tmp_path, monkeypatch)
-    desk.visible = ['SHFE.rb2610']
-    desk._refresh_visible()
-    desk.sent.clear()
-    desk._refresh_visible()                  # 1 秒内不再推 ✓
-    assert not [row for row in desk.sent if '"type":"ticker"' in row]
+def test_restore_failure_delegates_and_bundle_summary(tmp_path):
+    app = (DESK / 'app.ts').read_text(encoding='utf-8')
+    assert "from './restore-failure'" in app
+    assert "from './toast-action'" in app
+    assert 'notifyRestoreFailure(kind, error, {' in app
+    assert 'runToastAction(action,' in app
+    helper = (DESK / 'restore-failure.ts').read_text(encoding='utf-8')
+    assert 'export function notifyRestoreFailure' in helper
+    assert 'resetRestoreFailureDedupe' in helper
+    assert 'export function restoreFailureLabel' in helper
+    action = (DESK / 'toast-action.ts').read_text(encoding='utf-8')
+    assert 'export function runToastAction' in action
+
+    from minibt.desk import diagnostics
+    from minibt.desk.app import Desk
+
+    desk = Desk(offline=True, log_to_stdout=False)
+    try:
+        desk._on_client_perf({
+            'failures': [{'kind': 'restore:chart', 'name': '实时图表',
+                          'error': 'boom', 'at': 1}],
+        })
+        data = diagnostics.collect(desk)
+        summary = diagnostics._bundle_summary(data)
+        assert '客户端失败：1 条' in summary
+        assert 'restore:chart' in summary
+        # perf_summary 仍带预取 / 失败明细 ✓
+        perf_summary = diagnostics.summarize_perf(desk.perf_report())
+        assert perf_summary['client']['failures'][0]['kind'] == 'restore:chart'
+        text = diagnostics.format_perf_summary(perf_summary)
+        assert '客户端失败记录' in text
+        target = pathlib.Path(diagnostics.export_bundle(
+            desk, str(tmp_path / 'diag28.zip')))
+        try:
+            import zipfile
+            with zipfile.ZipFile(target) as archive:
+                assert 'summary.txt' in archive.namelist()
+                summary_txt = archive.read('summary.txt').decode('utf-8')
+                assert '客户端失败：1 条' in summary_txt
+        finally:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+    finally:
+        desk.close()
 
 
-# ------------------------------------------------------------ 目录走 IndicatorClass
-def test_catalog_uses_indicator_class(tmp_path, monkeypatch):
-    from minibt.desk import indicator_catalog as cat
-
-    monkeypatch.setattr(cat, 'CACHE_FILE', str(tmp_path / 'ind.json'))
-    items = cat.catalog(refresh=True)
-    keys = [item['key'] for item in items]
-    assert len(keys) == len(set(keys)), '目录里有重复 key ✗'
-    groups = {}
-    for item in items:
-        groups[item['group']] = groups.get(item['group'], 0) + 1
-    # 和 miniqt 同源 → 指标数不能缩水 ✓
-    # 合并 IndicatorClass + 模块反射 + CoreIndicators 兜底 → 只会多不会少 ✓
-    # ★ Pair / Factors / NON_KLINE_INDICATORS 过滤后数量会减少；
-    #   TradingView 不受影响 ✓
-    # 157 = 160 - 3（`rolling_apply` / `vhm` / `ttm_trend` 进了 NON_KLINE）✓
-    assert groups['PandasTA'] >= 157
-    assert groups['TA-Lib'] >= 90
-    assert groups['天勤函数'] >= 10
-    assert groups['TradingView'] == 114
-    assert sum(groups.values()) >= 690
-
-
-def test_catalog_fallback_when_indicator_class_missing(tmp_path, monkeypatch):
-    from minibt.desk import indicator_catalog as cat
-
-    monkeypatch.setattr(cat, 'CACHE_FILE', str(tmp_path / 'ind.json'))
-    import minibt
-    monkeypatch.delattr(minibt, 'IndicatorClass', raising=False)
-    items = cat.catalog(refresh=True)
-    # 退回模块反射也要有货（不然选择器就空了 ✗）
-    assert len(items) > 400
-    assert any(item['key'].startswith('pta_') for item in items)
-
-
-def test_compute_works_for_both_sources():
-    from minibt.desk import indicator_catalog as cat
-    pd = pytest.importorskip('pandas')
-    np = pytest.importorskip('numpy')
-    rows = 120
-    close = 100 + np.arange(rows, dtype=float)
-    frame = pd.DataFrame({
-        'datetime': [(1_700_000_000 + i * 60) * 1_000_000_000
-                     for i in range(rows)],
-        'open': close - 1, 'high': close + 2, 'low': close - 2,
-        'close': close, 'volume': np.ones(rows),
-        'symbol': 'SHFE.rb2610', 'duration': 60,
-        'price_tick': 1.0, 'volume_multiple': 10,
-    })
-    out = cat.compute(frame, ['pta_sma', 'talib_RSI'])
-    assert out and all(item['data'] for item in out)
-
-
-def test_isplot_false_signal_columns_still_become_markers(tmp_path, monkeypatch):
-    """`isplot=False` 的 long/short_signal 仍要按 signalstyle 画箭头 ✓"""
-    from minibt.desk import indicator_catalog as cat
-    import numpy as np
-    pd = pytest.importorskip('pandas')
-
-    monkeypatch.setattr(cat, 'CACHE_FILE', str(tmp_path / 'ind.json'))
-    rows = 320
-    close = 100 + np.cumsum(np.random.default_rng(2).normal(0, 0.5, rows))
-    frame = pd.DataFrame({
-        'datetime': [(1_700_000_000 + i * 60) * 1_000_000_000
-                     for i in range(rows)],
-        'open': close - 0.5, 'high': close + 1, 'low': close - 1,
-        'close': close, 'volume': np.ones(rows),
-        'symbol': 'SHFE.rb2610', 'duration': 60,
-        'price_tick': 1.0, 'volume_multiple': 10,
-    })
-    items = cat.compute(frame, ['tv:ScalpingPullBackTool'], {}, limit=rows)
-    keys = {item['key'] for item in items}
-    assert 'tv:ScalpingPullBackTool:long_signal' in keys
-    assert 'tv:ScalpingPullBackTool:short_signal' in keys
-    assert any(item['kind'] == 'band' for item in items)
-    long_item = next(item for item in items
-                     if item['key'].endswith(':long_signal'))
-    assert long_item['kind'] == 'marker'
-    assert long_item['overlay'] is True
-
-
-def test_ticker_keeps_stable_order_when_volume_changes(tmp_path, monkeypatch):
-    """成交量变化不能让播放条顺序重排（否则前端 CSS 动画从 0 重播 → 卡顿 ✗）"""
-    desk = _desk(tmp_path, monkeypatch)
-    rows = [
-        {'symbol': 'SHFE.rb2610', 'name': '螺纹钢', 'volume': 100},
-        {'symbol': 'DCE.i2701', 'name': '铁矿', 'volume': 200},
-        {'symbol': 'CZCE.MA701', 'name': '甲醇', 'volume': 300},
-    ]
-    desk._last_rows = {
-        row['symbol']: {'symbol': row['symbol'], 'name': row['name'],
-                        'last': 1.0, 'volume': row['volume']}
-        for row in rows
-    }
-    desk._refresh_ticker(rows)
-    def last_ticker():
-        return [json.loads(row[len('window.__desk.applyPatch('):-2])
-                for row in desk.sent if '"type":"ticker"' in row][-1]
-    first = [item['symbol'] for item in last_ticker()['items']]
-    # 成交量排名完全反转 → 顺序仍然不变
-    for row in rows:
-        row['volume'] = 1000 - row['volume']
-    desk._refresh_ticker(rows)
-    second = [item['symbol'] for item in last_ticker()['items']]
-    assert second == first
+def test_pyflakes_baseline_guard_wired():
+    workflow = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(
+        encoding='utf-8')
+    assert '--baseline tests/pyflakes_baseline.txt' in workflow
+    assert '--baseline tests/pyflakes_f401_baseline.txt' in workflow
+    baseline = (ROOT / 'tests' / 'pyflakes_baseline.txt').read_text(
+        encoding='utf-8')
+    assert baseline.startswith('# Python F')
+    # 第二十九期已清理 scripts / pylightcharts / tests 三个目录
+    assert 'scripts F841' not in baseline
+    assert 'pylightcharts F821' not in baseline
+    assert 'tests F841' not in baseline
+    f401 = (ROOT / 'tests' / 'pyflakes_f401_baseline.txt').read_text(
+        encoding='utf-8')
+    assert 'minibt F401' in f401
+    script = (ROOT / 'scripts' / 'check_py_flakes.py').read_text(
+        encoding='utf-8')
+    assert '--write-baseline' in script
+    assert '_compare_baseline' in script

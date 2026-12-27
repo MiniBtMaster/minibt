@@ -23,7 +23,8 @@ def test_set_indicators_routes_by_cell_while_replaying():
 
 def test_set_cell_indicators_dedupes_items():
     page = (DESK / 'chart-page.ts').read_text(encoding='utf-8')
-    assert "from './indicator-key'" in page
+    common = (DESK / 'chart-common.ts').read_text(encoding='utf-8')
+    assert "from './indicator-key'" in common
     body = page.split('setCellIndicators(index: number', 1)[1]
     body = body.split('this.cellItems[cell] = items;', 1)[0]
     assert 'items = dedupeIndicatorItems(items);' in body

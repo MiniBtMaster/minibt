@@ -127,7 +127,7 @@ def test_ticket_order_requires_trading(tmp_path, monkeypatch):
 
 # ------------------------------------------------------------ 买卖盘 UI
 def test_ticket_is_transparent_and_minimal():
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     block = css.split('.desk-ticket {', 1)[1].split('}', 1)[0]
     assert 'background: transparent' in block
     assert 'border: none' in block

@@ -60,7 +60,8 @@ def test_picker_items_expose_overlay(tmp_path, monkeypatch):
 
 def test_picker_filter_has_three_chips():
     panel = _read(PANEL_TS / 'indicator-picker.ts')
-    for key in ("'all', '全部'", "'main', '主图叠加'", "'sub', '副图'",
+    for key in ("['all', pickerT('全部')]", "['main', pickerT('主图叠加')]",
+                "['sub', pickerT('副图')]",
                 'setOverlayFilter', '_visibleRows', 'pylc-ip-filter',
                 'pylc-ip-filter-count'):
         assert key in panel, key

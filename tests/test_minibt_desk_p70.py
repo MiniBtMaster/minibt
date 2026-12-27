@@ -1,4 +1,4 @@
-from desk_source import legacy_app_source
+from desk_source import legacy_app_source, legacy_settings_source
 """P70：模拟账户（现价 / 手续费 / 设置页分析）✓"""
 import json
 import pathlib
@@ -11,6 +11,8 @@ DESK_TS = ROOT / 'jslib' / 'src' / 'desk'
 
 
 def _ts(name):
+    if name == 'settings-page.ts':
+        return legacy_settings_source()
     return (DESK_TS / name).read_text(encoding='utf-8')
 
 

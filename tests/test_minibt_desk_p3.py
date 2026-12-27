@@ -227,8 +227,12 @@ def test_p3_assets_built():
     css = (repo / 'pylightcharts' / 'js' / 'desk.css').read_text(encoding='utf-8')
     for key in ('desk-dock', 'desk-dock-cards', 'desk-dock-log'):
         assert key in css, key
-    for key in ('desk-dock', 'set_account_kind', 'account_action'):
-        assert key in script, key
+    # 账户大控件已拆到按需加载的 desk-chart-dock.js；主包保留命令分发
+    dock = (repo / 'pylightcharts' / 'js' / 'desk-chart-dock.js').read_text(
+        encoding='utf-8', errors='ignore')
+    for key in ('desk-dock', 'set_account_kind'):
+        assert key in dock, key
+    assert 'account_action' in script
     assert (repo / 'jslib' / 'src' / 'desk' / 'account-dock.ts').is_file()
     app = (repo / 'jslib' / 'src' / 'desk' / 'app.ts').read_text(encoding='utf-8')
     for case in ("'account'", "'log'"):

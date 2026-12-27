@@ -27,7 +27,7 @@ def test_log_page_component_exists():
 
 def test_app_wires_log_page():
     app = _read('app.ts')
-    assert "import { LogPage, type LogItem } from './log-page';" in app
+    assert "import type { LogItem, LogPage } from './log-page';" in app
     assert "const LOG_TAB_ID = '__log';" in app
     assert 'openLog(): LogPage {' in app
     assert "label: '运行日志'" in app                    # 新建菜单 ✓
@@ -425,8 +425,7 @@ def test_home_preview_kline_toggle():
     # 双击 → 打开图表
     assert "closest<HTMLElement>('[data-watch-row]')" in home
     assert 'this.options.onOpenChart(' in home
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(
-        encoding='utf-8')
+    css = ((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-home-kline-toggle' in css
 
 
@@ -674,7 +673,7 @@ def test_home_indices_get_spark_even_for_real(tmp_path, monkeypatch):
 def test_home_tab_goes_first():
     app = _read('app.ts')
     block = app.split('openHome(): void {', 1)[1].split('private _routeInitial', 1)[0]
-    assert 'this.tabStrip.prepend(button);' in block
+    assert 'this.homeStrip.prepend(button);' in block
 
 
 def test_home_preview_toggle_and_cycle():
@@ -714,7 +713,7 @@ def test_home_main_quick_entries():
     assert "case 'home_main':" in app
     backend = legacy_app_source()
     assert "'home_main': self._on_home_main" in backend
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-home-main-item' in css
     assert '.desk-home-table {' in css and 'overflow-y: auto' in css
 
@@ -724,7 +723,7 @@ def test_market_panorama_spark_on_right_and_period_menu():
     # 迷你图在文字**右边** ✓
     assert 'desk-home-index-text' in home
     assert 'desk-home-index-spark' in home
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-home-index { display: flex;' in css
     # 周期按钮：无白边（透明边框）+ 菜单能切周期 ✓
     block = css.split('.desk-home-period {', 1)[1].split('}', 1)[0]
@@ -746,7 +745,7 @@ def test_no_main_groups_in_watch_groups():
 
 def test_home_watch_list_scrolls():
     """中间行情列表放不下时要能**滚动**（自选 / 主力合约多时 ✓）"""
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     watch = css.split('.desk-home-watch {', 1)[1].split('}', 1)[0]
     assert 'flex-direction: column' in watch and 'min-height: 0' in watch
     table = css.split('.desk-home-table {\n    flex: 1 1 auto', 1)[1] \
@@ -768,7 +767,7 @@ def test_home_preview_200_bars_and_fill():
     backend = legacy_app_source()
     assert 'feed.klines(symbol, cycle, 200)' in backend
     assert "'bars': bars[-200:]" in backend
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-home-preview-chart-svg { display: block; width: 100%; height: 100%; }' in css
 
 
@@ -780,7 +779,7 @@ def test_home_watch_columns_like_quote_page():
     for key in ('bid_price1', 'bid_volume1', 'ask_price1', 'ask_volume1',
                 'chg', 'price_tick'):
         assert f"cellPrice(row, '{key}')" in home or f"cellQty(row, '{key}')" in home
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     row = css.split('.desk-home-tr {', 1)[1].split('}', 1)[0]
     assert row.count('fr') >= 11
 
@@ -793,7 +792,7 @@ def test_quote_page_and_ticker_follow_theme():
     assert 'export function tickerPalette' in theme
     assert 'TICKER_LIGHT' in theme and 'TICKER_DARK' in theme
     app = _read('app.ts')
-    assert 'page.applyTheme(this.theme);' in app
+    assert 'page.applyTheme(this._themeArg());' in app
 
 
 def test_reverse_button_and_new_tab_icon():
@@ -805,7 +804,7 @@ def test_reverse_button_and_new_tab_icon():
 
 # --------------------------------------------------------------- P113
 def test_topbar_button_gap_uniform():
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     topbar = css.split('.desk-topbar {', 1)[1].split('}', 1)[0]
     assert 'gap: 5px' in topbar
     assert '.desk-topbar .desk-tab-add { margin: 0; }' in css
@@ -833,7 +832,7 @@ def test_stock_login_help_dialog_like_miniqt():
 # --------------------------------------------------------------- P115
 def test_new_tab_button_fits_two_icons():
     """顶栏「＋ ▾」：去掉「新建」后宽度只够两个图标（原来 58px 空一大截 ✗）"""
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     block = css.split('.desk-tab-new {', 1)[1].split('}', 1)[0]
     assert 'min-width: 0;' in block
     assert 'min-width: 58px' not in block
@@ -841,12 +840,14 @@ def test_new_tab_button_fits_two_icons():
 
 def test_primary_button_follows_theme():
     """主按钮（打开行情报价）跟主题走：浅色下不再是白底白字 ✗"""
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     primary = css.split('.desk-btn-primary {', 1)[1].split('}', 1)[0]
     assert 'var(--desk-primary-a)' in primary
     assert 'var(--desk-primary-b)' in primary
     # 浅色主题的「白底」不能盖掉主按钮的渐变 ✓
-    assert 'body.theme-light .desk-btn:not(.desk-btn-primary) { background: #fff; }' in css
+    light = css.split('body.theme-light .desk-btn:not(.desk-btn-primary) {', 1)[1]
+    light = light.split('}', 1)[0]
+    assert 'background: var(--desk-panel);' in light
     # 两套主题色变量都在
     assert '--desk-primary-a: #0ea5e9;' in css
     assert '--desk-primary-a: #38bdf8;' in css
@@ -907,7 +908,7 @@ def test_personal_function_palette():
 # --------------------------------------------------------------- P117
 def test_editor_maximize_scrolls():
     """编辑器最大化要能滚动看下面的代码（页面不能把内容剪掉 ✗）"""
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     dock = css.split('.desk-dock {', 1)[1].split('}', 1)[0]
     assert 'min-height: 0;' in dock
     for name in ('local-chart-page.ts', 'chart-page.ts'):
@@ -930,7 +931,7 @@ def test_indicator_watermark_and_signal_text():
     js = _read('indicator.ts')
     assert 'private _applyWatermarks(' in js
     assert "node.className = 'desk-ind-watermark';" in js
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-ind-watermark {' in css
 
 
@@ -974,7 +975,9 @@ def test_copy_path_uses_backend_clipboard():
     backend = legacy_app_source()
     assert "'clipboard_set': self._on_clipboard_set" in backend
     assert 'def _on_clipboard_set(self, payload=None) -> None:' in backend
-    assert 'board.setText(text)' in backend
+    clip_mod = (ROOT / 'minibt' / 'desk' / 'qt_clipboard.py').read_text(
+        encoding='utf-8')
+    assert 'board.setText(text)' in clip_mod
     panel = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-panel.ts').read_text(
         encoding='utf-8')
     block = panel.split('private _copyPath(path: string): void {', 1)[1] \
@@ -1001,7 +1004,9 @@ def test_alert_dialog_for_strategy_errors():
     """体检不通过 / 加到图表失败要**弹窗**（只有顶部 toast 一闪就没 ✗）✓"""
     backend = legacy_app_source()
     assert 'def push_alert(' in backend
-    assert "'type': 'alert'" in backend
+    protocol = (ROOT / 'minibt' / 'desk' / 'protocol.py').read_text(
+        encoding='utf-8')
+    assert "'type': 'alert'" in protocol
     assert "self.push_alert(title, reason," in backend       # 体检不通过 ✓
     assert backend.count("self.push_alert('策略加到图表失败'") == 2   # 实时 + 本地
     app_ts = (ROOT / 'jslib' / 'src' / 'desk' / 'app.ts').read_text(
@@ -1009,8 +1014,7 @@ def test_alert_dialog_for_strategy_errors():
     assert "case 'alert':" in app_ts
     assert 'showAlert(info:' in app_ts
     assert 'desk-alert-box' in app_ts
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(
-        encoding='utf-8')
+    css = ((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-alert-title.is-error::before' in css
 
 
@@ -1172,7 +1176,7 @@ def test_local_chart_dock_ratio_3_to_1():
 
 def test_editor_selection_contrast():
     """编辑器选中文本要有明显底色（默认几乎透明 / #222 ✗）✓"""
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.cm-editor .cm-selectionBackground' in css
     block = css.split('.cm-editor .cm-selectionBackground', 1)[1].split('}', 1)[0]
     assert 'important' in block
@@ -1468,9 +1472,12 @@ def test_strategy_overlay_keys_use_editor_prefix():
     assert "f'editor:{name}:line:{index}'" in overlay
     page = (ROOT / 'jslib' / 'src' / 'desk' / 'local-chart-page.ts').read_text(
         encoding='utf-8')
-    label = page.split('private _sourceLabel(', 1)[1][:900]
-    assert "text.startsWith('editor:')" in label
-    assert '`editor.${name}`' in label
+    # 策略线在删除菜单里走「策略」单独一条；指标列表跳过 st:/editor: ✓
+    assert "if (key.startsWith('st:') || key.startsWith('editor:')) continue;" in page
+    assert '策略 · ${this.strategyName}' in page
+    label = page.split('private _sourceLabel(', 1)[1][:500]
+    assert "if (text.startsWith('tv:'))" in label
+    assert "if (text.startsWith('pi:'))" in label
 
 
 def test_remove_indicator_matches_key_prefix():
@@ -1517,7 +1524,8 @@ def test_local_delete_menu_groups_by_indicator():
     assert "if (lower.startsWith('pi:'))" in page
     # ★ 策略线不再按格列（策略是页面级的，菜单里单独一条 ✓）
     assert "key.startsWith('editor:')" in block
-    assert 'seen.set(source' in block  # editor.CMO ✓
+    assert 'seen.set(identity' in block  # editor.CMO ✓
+    assert 'const identity = this._instanceSource(item);' in block
     backend = legacy_app_source()
     assert "'source': f'editor:{label}'" in backend     # 后端给策略线打 source ✓
     # 本格立即撤掉时也按 source 归组（含 tv/pi 的多段 key ✓）
@@ -1542,11 +1550,12 @@ def test_signal_direction_from_name():
     from minibt.desk.strategy_overlay import collect  # noqa: F401  (导入占位)
     overlay = (ROOT / 'minibt' / 'desk' / 'strategy_overlay.py').read_text(
         encoding='utf-8')
-    assert "if any(word in low for word in ('short', 'sell', 'exit')):" in overlay
+    assert 'buy = signal_is_buy(str(name), number)' in overlay
     assert "'up': buy," in overlay
     assert "bool(item.get('up', True))" in overlay
     catalog = (ROOT / 'minibt' / 'desk' / 'indicator_catalog.py').read_text(
         encoding='utf-8')
+    assert "if any(word in low for word in ('short', 'sell')):" in catalog
     assert "name: str = ''," in catalog
     assert "declared.get('size')," in catalog
 
@@ -1678,7 +1687,6 @@ def test_candle_indicator_renders_as_candles():
     n = 40
     close = 3500 + np.cumsum(np.random.default_rng(1).normal(0, 3, n))
     stamps = [1_700_000_000 + i * 60 for i in range(n)]
-    frame = pd.DataFrame({'datetime': [s * 10 ** 9 for s in stamps]})
     columns = ['open', 'high', 'low', 'close']
     matrix = np.column_stack([close, close + 2, close - 2, close + 1])
     plotinfo = SimpleNamespace(
@@ -2166,3 +2174,14 @@ def test_real_account_shows_stale_contract_cache(tmp_path, monkeypatch):
     # 点刷新时网络仍拿不到 → 继续保留旧缓存，不能把列表刷空 ✓
     desk._on_reload_contracts({})
     assert 'DCE.v2701' in desk._last_rows
+
+
+def test_signal_arrow_direction_for_open_and_exit():
+    """开多/开空/平多/平空箭头方向不能混 ✓"""
+    from minibt.desk.indicator_catalog import signal_is_buy
+    assert signal_is_buy('long_signal', 1) is True
+    assert signal_is_buy('short_signal', 1) is False
+    assert signal_is_buy('exitlong_signal', 1) is False
+    assert signal_is_buy('exitshort_signal', 1) is True
+    assert signal_is_buy('exit_long_signal', 1) is False
+    assert signal_is_buy('exit_short_signal', 1) is True

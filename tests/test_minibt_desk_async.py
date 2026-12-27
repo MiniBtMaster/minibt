@@ -98,6 +98,9 @@ def _frame(np, pd, rows=200):
 def test_realtime_strategy_computes_in_background(tmp_path, monkeypatch):
     pd = pytest.importorskip('pandas')
     np = pytest.importorskip('numpy')
+    from minibt.desk import indicator_preflight
+    monkeypatch.setattr(indicator_preflight, 'preflight_file',
+                        lambda *a, **k: {'ok': True})
     desk, path = _desk(tmp_path, monkeypatch)
     desk.futures = _Feed(_frame(np, pd))
     desk.feeds = [desk.futures]

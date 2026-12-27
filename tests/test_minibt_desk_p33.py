@@ -142,7 +142,10 @@ def test_quote_time_clock_handles_microseconds():
 def test_futures_feed_shifts_but_stock_feed_does_not():
     feeds = _read('minibt/desk/feeds.py')
     assert 'time_shift_hours = TZ_OFFSET_HOURS' in feeds
-    assert 'return shift_timezone(frame, offset_hours=self.time_shift_hours)' in feeds
+    # 期货 +8 / 股票 0：klines 里按实例的 time_shift_hours 平移（先做实际对数
+    # 转换，再平移时间轴）✓
+    assert 'frame = transform_ohlc_frame(frame)' in feeds
+    assert 'frame = shift_timezone(frame, offset_hours=self.time_shift_hours)' in feeds
 
 
 def test_feed_klines_uses_its_own_time_shift():
@@ -183,5 +186,5 @@ def test_position_line_label_is_inside_chart():
     assert '_addPositionBadge(' in page
     # ★ 预警标签贴在**可视范围**左边（pane 左沿 + 8），不是 host 的 8px ✓
     assert 'paneRect.left - hostRect.left + 8' in page
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-pos-badge' in css

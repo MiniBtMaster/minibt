@@ -25,6 +25,13 @@ sys.path.insert(0, str(REPO))
 from minibt.desk import protocol                       # noqa: E402
 from minibt.desk.app import Desk, DESK_HTML            # noqa: E402
 from minibt.desk import feeds, stocks, symbols         # noqa: E402
+from minibt.desk import user_prefs                        # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _isolate_user_prefs(isolate_desk_prefs):
+    """隔离本机偏好文件（实现见 tests/conftest.py ✓）"""
+    return isolate_desk_prefs
 
 
 # ------------------------------------------------------------------ 协议
@@ -133,7 +140,8 @@ def test_ready_emits_boot_chips_and_rows():
     kinds = _types_of(sent)
     assert kinds.count('rows') >= 1
     boot = _payload(sent[kinds.index('boot')])
-    assert boot['theme'] == 'dark' and boot['title']
+    # ★ 默认主题已改为 graphite（v1.4.1+ 多主题）；用户偏好已隔离 ✓
+    assert boot['theme'] == Desk.DEFAULT_THEME and boot['title']
     assert boot['markets']['offline'] is True
     first_rows = _payload(sent[kinds.index('rows')])
     assert first_rows['replace'] is True and first_rows['rows']
@@ -452,8 +460,11 @@ def test_context_menu_emits_periods(tmp_path):
 def test_preview_and_menu_assets_built():
     js_dir = REPO / 'pylightcharts' / 'js'
     script = (js_dir / 'desk.js').read_text(encoding='utf-8', errors='ignore')
+    # ★ 标的预览气泡已拆成懒加载 chunk（desk-symbol-preview.js）✓
+    preview = (js_dir / 'desk-symbol-preview.js').read_text(
+        encoding='utf-8', errors='ignore')
     css = (js_dir / 'desk.css').read_text(encoding='utf-8')
-    assert 'desk-preview' in script and 'desk-preview' in css
+    assert 'desk-preview' in preview and 'desk-preview' in css
     assert 'desk-menu-sep' in script and 'desk-menu-sep' in css
     # 前端源码里两个新补丁都在
     app = (REPO / 'jslib' / 'src' / 'desk' / 'app.ts').read_text(encoding='utf-8')

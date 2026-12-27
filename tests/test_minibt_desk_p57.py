@@ -143,18 +143,25 @@ def test_explorer_commands_registered():
 def test_editor_toolbar_and_menus():
     panel = (DESK_TS / 'editor-panel.ts').read_text(encoding='utf-8')
     # P58：「打开目录」改名「系统目录 ▾」（两个系统目录）且仍在最左边 ✓
-    assert "'系统目录 ▾'" in panel
+    # 文案收进 i18n.ts（editor-panel 里用 t('editor.sidebar.systemDir') 取）✓
+    assert "'系统目录 ▾'" in (DESK_TS / 'i18n.ts').read_text(encoding='utf-8')
     first = panel.split('toolbar.append(', 1)[1]
     assert first.index('folderButton') < first.index('newButton')
     # P58：用户确认「刷新指标策略」没用 → 按钮已删 ✓
     assert "'刷新指标策略'" not in panel
+    # 右键菜单文案都在 i18n.ts（editor-panel 里用 t('editor.menu.*') 取 ✓）
+    i18n = (DESK_TS / 'i18n.ts').read_text(encoding='utf-8')
     # 资源管理器的右键菜单（新建文件 / 文件夹 / 剪切 / 复制 / 粘贴 / 重命名 / 删除）
     for text in ('新建文件…', '新建文件夹…', '剪切', '复制', '粘贴',
                  '重命名…', '删除'):
-        assert text in panel, text
+        assert text in i18n, text
     # 编辑器右键菜单（添加到图表 / 格式化 / 语法检测 / 剪切 / 复制 / 粘贴）
     for text in ('添加到图表', '格式化', '语法检测', '全选'):
-        assert text in panel, text
+        assert text in i18n, text
+    for key in ('editor.menu.newFile', 'editor.menu.newFolder',
+                'editor.menu.rename', 'editor.menu.delete',
+                'editor.menu.format', 'editor.menu.check'):
+        assert key in panel, key
     assert "'editor_add_indicator'" in panel
 
 

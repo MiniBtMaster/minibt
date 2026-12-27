@@ -133,7 +133,7 @@ def test_home_commands_are_registered_and_custom_symbols_work():
 def test_frontend_initial_route_and_lazy_quote():
     app = _read(JSLIB / 'app.ts')
     home = _read(JSLIB / 'home-page.ts')
-    css = _read(JSLIB / 'desk.css')
+    css = (_read(JSLIB / 'desk.css') + _read(JSLIB / 'desk-pages.css'))
 
     assert "const HOME_TAB_ID = '__home'" in app
     assert 'private _routeInitial()' in app
@@ -166,7 +166,7 @@ def test_desk_default_window_title_and_quote_tab():
     app = _read(JSLIB / 'app.ts')
     # title 只改窗口 / 浏览器标题；报价页签名称保持「行情报价」
     assert "label: '行情报价'" in app
-    assert 'document.title = String(patch.title)' in app
+    assert 'this._applyDocumentTitle(String(patch.title))' in app
     assert "tab.label = patch.title" not in app
 
 

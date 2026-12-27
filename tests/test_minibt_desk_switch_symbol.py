@@ -29,6 +29,8 @@ def _desk():
     desk.push_log = lambda *a, **k: None
     desk.push_alert = lambda *a, **k: None
     desk.pushes = pushes
+    # ★ 换合约前的「行情源 / 登录体检」是后来加的闸（offline 单测没有登录态）→
+    #   这里放行，测的还是「指标 / 策略怎么跟着换」✓
     return desk
 
 
@@ -75,6 +77,36 @@ def test_switch_symbol_keeps_indicators():
     # 指标补丁按新合约推了一次 ✓
     assert any(item.get('type') == 'indicator'
                and item.get('symbol') == 'BBB.2' for item in desk.pushes)
+
+
+def test_switch_symbol_clears_all_cell_kline_state():
+    """换合约后旧的每格 K 线指纹 / 版本 / 等待标记必须全部清掉 ✓"""
+    desk = _desk()
+    desk.tabs['AAA.1'] = {
+        'feed': None, 'cycle': 60,
+        '_kline_feed_ver': 0,
+        '_kline_cheap_state': ('old',),
+        '_cell_state': {0: ('old',)},
+        '_cell_frames': {0: ('AAA.1', 60, 'frame')},
+        '_cell_ind_at': {0: 1.0},
+        '_cell_pending': {0: True},
+        '_cell_ind_dirty': {0: True},
+        '_cell_full_items': {0: []},
+        '_cell_ind_key': {0: 'old'},
+        '_cell_feed_ver': {0: ('AAA.1', 60, 0)},
+        '_cell_cheap_state': {0: ('old',)},
+        '_frame_incomplete_at': {0: 1.0},
+        '_cell_items': {0: []},
+    }
+    desk.last_symbol = 'AAA.1'
+    desk._on_switch_symbol({'from': 'AAA.1', 'to': 'BBB.2', 'name': 'B'})
+    info = desk.tabs.get('BBB.2') or {}
+    for key in ('_kline_feed_ver', '_kline_cheap_state',
+                '_cell_state', '_cell_frames', '_cell_ind_at',
+                '_cell_pending', '_cell_ind_dirty', '_cell_full_items',
+                '_cell_ind_key', '_cell_feed_ver', '_cell_cheap_state',
+                '_frame_incomplete_at', '_cell_items'):
+        assert key not in info, key
 
 
 def test_switch_symbol_blocked_by_pinned_strategy():
@@ -171,3 +203,9 @@ def test_frontend_clears_menu_on_switch():
         block = source[start:start + 700]
         assert "this.strategyName = '';" in block, name
         assert 'this.strategyCells = 0;' in block, name
+
+
+@pytest.fixture(autouse=True)
+def _use_no_login_gate(no_login_gate):
+    """offline 单测统一放行换合约登录体检闸（见 conftest.no_login_gate）。"""
+    yield

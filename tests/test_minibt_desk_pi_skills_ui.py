@@ -6,7 +6,7 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 JSLIB = ROOT / 'jslib' / 'src' / 'desk'
 SKILLS = (JSLIB / 'pi-skills.ts').read_text(encoding='utf-8')
-CSS = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+CSS = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
 
 
 def test_button_text_never_wraps():

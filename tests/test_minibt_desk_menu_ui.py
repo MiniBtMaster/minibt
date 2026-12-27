@@ -30,7 +30,13 @@ def test_chart_context_menu_matches_miniqt():
 
 def test_chart_page_wires_context_menu_and_clear_alerts():
     page = _read(JSLIB / 'chart-page.ts')
-    assert "import { showChartContextMenu }" in page
+    context = _read(JSLIB / 'chart-context-menu.ts')
+    common = _read(JSLIB / 'chart-common.ts')
+    assert "export { showChartContextMenu } from './chart-extras-api';" in common
+    assert 'normalizePaneRatio' in common
+    assert 'showChartContextMenu' in page
+    assert 'showChartContextMenu({' in page
+    assert 'export function showChartContextMenu' in context
     assert "this.host.addEventListener('contextmenu'" in page
     assert 'Drawing.hoveredObject' in page
     assert 'private _openChartContextMenu(' in page
@@ -208,11 +214,13 @@ def test_local_toolbar_has_link_ticket_layout():
 
 def test_local_layout_starts_with_first_chart_data():
     page = _read(JSLIB / 'local-chart-page.ts')
-    layout = page.split('setLayout(cols: number', 1)[1].split(
+    layout = page.split('setLayoutSpec(spec: DeskLayoutSpec', 1)[1].split(
         'private _buildCells', 1)[0]
-    assert 'oldBars[0]?.length ? oldBars[0]' in layout
-    assert 'oldBars[index]?.length ? oldBars[index] : firstBars' in layout
-    assert 'localIndicators[index] = oldIndicators[index]' in layout
+    assert 'const currentBars = oldBars[activeOld]?.length ? oldBars[activeOld]' \
+        in layout
+    assert 'const bars = oldBars[index]?.length ? oldBars[index] : currentBars;' \
+        in layout
+    assert 'this.localIndicators[index] = oldIndicators[index] || null;' in layout
 
 
 def test_local_link_aligns_by_time_not_index():

@@ -179,8 +179,10 @@ def test_p2b_assets_built():
     import pathlib
 
     repo = pathlib.Path(__file__).resolve().parents[1]
-    script = (repo / 'pylightcharts' / 'js' / 'desk.js').read_text(
+    script = ''.join((repo / 'pylightcharts' / 'js' / name).read_text(
         encoding='utf-8', errors='ignore')
+        for name in ('desk.js', 'desk-chart-core.js',
+                     'desk-chart.js', 'desk-local-chart.js'))
     # P35：副图改成原生 pane（不再有 desk-ind-pane 小图 ✓）
     for key in ('indicator_menu', 'add_indicator', 'remove_indicator',
                 'addPane'):

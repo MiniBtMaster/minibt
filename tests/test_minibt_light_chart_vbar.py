@@ -19,6 +19,9 @@ import pathlib
 import pandas as pd
 import pytest
 
+# 可选 Qt 依赖：没装 qfluentwidgets 时跳过本文件的窗口配色测试 ✓
+pytest.importorskip('qfluentwidgets')
+
 from minibt.strategy import light_chart as lc
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]

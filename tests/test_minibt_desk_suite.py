@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+from desk_source import legacy_settings_source
 
 from minibt.desk.app import Desk
 
@@ -53,7 +54,7 @@ def test_suite_pages_are_wired_into_app():
     app = _read(JSLIB / 'app.ts')
     pages = _read(JSLIB / 'suite-pages.ts')
     palette = _read(JSLIB / 'command-palette.ts')
-    css = _read(JSLIB / 'desk.css')
+    css = (_read(JSLIB / 'desk.css') + _read(JSLIB / 'desk-pages.css'))
     for name in ('WorkbenchPage', 'ResearchPage', 'DataPage', 'OpsPage'):
         assert f'export class {name}' in pages
         assert f'new {name}' in app
@@ -81,7 +82,7 @@ def test_suite_pages_send_commands_not_dom_side_effects():
                     'ops_token_issue'):
         assert f"'{command}'" in pages, command
     # ★ v1.3.7-91：告警通道搬到设置页 → 这两个命令在那里发 ✓
-    settings = _read(JSLIB / 'settings-page.ts')
+    settings = legacy_settings_source()
     for command in ('ops_notify_config', 'ops_notify_test'):
         assert f"'{command}'" in settings, command
     for marker in ('metric0', 'metric1', 'metric2', 'rs-data-names',
@@ -133,7 +134,7 @@ def test_web_rpc_is_token_guarded():
     assert "path == '/ws'" in source
     assert '_api_token_ok' in source
     assert 'command not allowed' in source
-    assert "path in ('/api/status', '/api/snapshot')" in source
+    assert "path in ('/api/status', '/api/snapshot', '/api/perf')" in source
 
 
 def test_websocket_accept_matches_rfc6455():
@@ -157,11 +158,11 @@ def test_upgrade_guide_covers_1_3_7_and_1_3_8():
     root = Path(__file__).resolve().parents[1]
     doc = root / 'minibt_docs/docs/minibt_desk/manual/13.33_upgrade_1.3.7_1.3.8.md'
     text = doc.read_text(encoding='utf-8')
-    # 版本对应 / 升级步骤 / 回执口径 三件事必须写清楚
-    assert 'minibt==1.3.9' in text          # 当前版本
+    # 版本对应 / 升级步骤 / 回执口径 三件事必须写清楚（当前 1.4.0 / 0.2.4）
+    assert 'minibt==1.4.0' in text          # 当前版本
     assert '1.3.9' in text and '0.2.2' in text
-    assert 'pylightcharts==0.2.2' in text
-    assert 'minibt==1.3.9' in text
+    assert 'pylightcharts==0.2.4' in text
+    assert 'minibt==1.3.9' in text          # 历史版本升级说明仍在
     assert '1.3.7' in text and '0.2.1' in text
     assert 'PENDING' in text and '不等于成交' in text
     assert 'need_login' in text

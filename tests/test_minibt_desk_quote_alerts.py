@@ -15,7 +15,7 @@ def _read(path: Path) -> str:
 
 def test_tick_rows_use_candle_up_down_colors_for_buy_sell():
     panel = _read(JSLIB / 'quote-panel.ts')
-    css = _read(JSLIB / 'desk.css')
+    css = (_read(JSLIB / 'desk.css') + _read(JSLIB / 'desk-pages.css'))
 
     assert 'function tickClass' in panel
     assert "text.includes('买')" in panel
@@ -78,13 +78,14 @@ def test_chart_and_local_chart_render_alert_lines_with_left_badge():
         assert "item.line === false" in page
         # ★ 标签要带**触发条件**：`预警 上穿 12680`（用户 2026-11-08）
         assert "cross || '穿过'" in page
-        assert "${fired ? '已触发' : '预警'} ${cross} " in page
+        assert "const stateText = ct(fired ? '已触发' : '预警');" in page
+        assert "const crossText = ct(cross);" in page
         assert 'badge.dataset.cross = cross;' in page
         # ★ 预警标签要贴在**可视范围**左边（= pane 的左沿），
         #   不能写死 host 的 `8px`：桌面端左边还有工具架，会偏出去 ✗
         assert "badge.style.left = '8px'" not in page
         assert 'paneRect.left - hostRect.left + 8' in page
-    css = _read(JSLIB / 'desk.css')
+    css = (_read(JSLIB / 'desk.css') + _read(JSLIB / 'desk-pages.css'))
     assert '.desk-alert-badge' in css
 
 

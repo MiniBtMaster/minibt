@@ -19,6 +19,11 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CHART = (ROOT / 'jslib' / 'src' / 'desk' / 'chart-page.ts').read_text(encoding='utf-8')
 APP = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+# ★ app.py 拆域之后：K 线刷新在 commands_chart.py、节拍 / 忙闲在 commands_tick.py ✓
+CHART_PY = (ROOT / 'minibt' / 'desk' / 'commands_chart.py').read_text(
+    encoding='utf-8')
+TICK_PY = (ROOT / 'minibt' / 'desk' / 'commands_tick.py').read_text(
+    encoding='utf-8')
 
 
 # ---------------------------------------------------------------- 前端
@@ -30,21 +35,25 @@ def test_cell_bars_dedupe_and_incremental():
     assert 'this._applyCellBars(cell, replace ? null : bars);' in block
 
     apply_block = CHART.split('private _applyCellBars(index: number', 1)[1].split('\n    }', 1)[0]
-    assert 'if (tail && tail.length && tail.length <= 3)' in apply_block
+    # ★ 条件现在是 `!this._brickKindActive?.() && tail && ...`（砖形图不走增量）
+    assert '&& tail && tail.length && tail.length <= 3)' in apply_block
     assert 'series.update({' in apply_block       # 增量不再整表 setData ✓
 
 
 # ---------------------------------------------------------------- 后端
 def test_backend_cell_fingerprint_uses_high_low():
     """第 2..N 格指纹带 high / low（影线变了也要推 ✓）"""
-    assert 'key = (count, first_time, last_time, close, high, low)' in APP
-    assert "high = round(float(frame['high'].iloc[-1]), 6)" in APP
-    assert "low = round(float(frame['low'].iloc[-1]), 6)" in APP
+    # ★ 指纹搬到 commands_chart._cell_kline_key()（app.py 拆域）✓
+    assert 'return (int(count), int(first), int(last), close, high, low)' in CHART_PY
+    assert "high = round(float(frame['high'].iloc[-1]), 6)" in CHART_PY
+    assert "low = round(float(frame['low'].iloc[-1]), 6)" in CHART_PY
 
 
 def test_heavy_jobs_pause_is_logged():
     """策略后台计算期间图表会停更 → 至少写日志（含恢复）✓"""
-    assert 'self._heavy_since = 0.0' in APP
-    assert '期间图表暂停刷新（已自动恢复）' in APP
-    block = APP.split('busy = int(getattr(self, \'_heavy_jobs\', 0)) > 0', 1)[1][:800]
+    # ★ 节拍 / 忙闲判断在 commands_tick.tick()（app.py 拆域）✓
+    assert 'self._heavy_since = 0.0' in TICK_PY
+    assert '期间图表暂停刷新（已自动恢复）' in TICK_PY
+    block = TICK_PY.split(
+        "busy = int(getattr(self, '_heavy_jobs', 0)) > 0", 1)[1][:800]
     assert 'if busy:' in block and 'elif self._heavy_since:' in block

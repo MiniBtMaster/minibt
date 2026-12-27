@@ -45,7 +45,7 @@ def test_chart_focus_time_and_highlight():
         assert 'focusTime(seconds: number, label = \'\'): void {' in page, name
         assert 'setVisibleLogicalRange' in page, name
         assert 'desk-news-pin' in page, name       # 高亮徽标 ✓
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-news-pin' in css
 
 
@@ -73,14 +73,14 @@ def test_news_click_jumps_to_chart():
 # ------------------------------------------------------------ ② 自选 / 持仓筛选
 def test_related_filter_backend_and_frontend():
     app = legacy_app_source()
-    block = app.split('def _on_info_related(', 1)[1].split(
-        '    #: AI 摘要缓存文件', 1)[0]
+    block = app.split('def _related_context(', 1)[1].split(
+        '    def _filter_watch_news', 1)[0]
     assert "getattr(self, 'watchlist'" in block
     assert "view.tables(limit=80)" in block       # 持仓里的合约 ✓
     assert "self._name_of(symbol)" in block        # 名称也作为关键词 ✓
     page = _read('info-page.ts')
     assert '只看自选/持仓' in page
-    assert 'private _relatedRows(' in page
+    assert 'private _relatedRows<T extends {' in page
     assert "onCommand('info_related', {})" in page
 
 

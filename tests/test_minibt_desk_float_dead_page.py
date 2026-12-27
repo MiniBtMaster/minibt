@@ -12,6 +12,7 @@ runJavaScript: disabled in Discarded state
 """
 import re
 import pathlib
+from desk_source import legacy_app_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -199,5 +200,5 @@ def test_float_refresh_pulls_history():
 
 
 def test_app_close_path_resets_float():
-    app = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    app = legacy_app_source()
     assert 'float_window.close_float(self)' in app

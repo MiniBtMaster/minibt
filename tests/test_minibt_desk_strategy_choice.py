@@ -231,7 +231,8 @@ def test_frontend_dialog_sends_the_chosen_name():
 
 
 def test_backend_pushes_choice_for_realtime_too():
-    app = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     assert "def strategy_choices(" in app
     # 本地 / 实时两个入口都要有「多策略先问」✓
     assert app.count("'type': 'strategy_choice'") >= 2

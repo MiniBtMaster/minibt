@@ -239,7 +239,9 @@ def test_p6_assets_built():
     css = (repo / 'pylightcharts' / 'js' / 'desk.css').read_text(encoding='utf-8')
     for key in ('desk-ind-menu', 'desk-ind-item', 'desk-mask', 'desk-dialog'):
         assert key in css, key
+    chunks = '\n'.join(path.read_text(encoding='utf-8', errors='ignore')
+                        for path in (repo / 'pylightcharts' / 'js').glob('desk*.js'))
     for key in ('desk-ind-menu', 'add_indicator'):
-        assert key in script, key
+        assert key in chunks, key
     assert (repo / 'jslib' / 'src' / 'desk' / 'indicator-menu.ts').is_file()
     assert (repo / 'minibt' / 'desk' / 'indicator_catalog.py').is_file()

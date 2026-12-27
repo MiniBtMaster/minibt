@@ -2,11 +2,15 @@
 import json
 import pathlib
 
+from desk_source import legacy_settings_source
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DESK_TS = ROOT / 'jslib' / 'src' / 'desk'
 
 
 def _ts(name):
+    if name == 'settings-page.ts':
+        return legacy_settings_source()
     return (DESK_TS / name).read_text(encoding='utf-8')
 
 
@@ -66,13 +70,13 @@ def test_cash_presets():
 def test_cash_control_select_and_manual():
     page = _ts('settings-page.ts')
     assert "custom.textContent = '自定义';" in page
-    assert 'private _applyCash(value: number): void' in page
+    assert 'function applyCash(pg: any, value: number): void' in page
     # 选下拉 → 填进输入框 + 应用 ✓
     assert 'cash.value = String(picked);      // 选了下拉 → 填进输入框 ✓' in page
-    assert "this._button('应用', () => {" in page
+    assert "pg._button('应用', () => {" in page
     # 手填回车 / 失焦也能应用 ✓
-    assert "if (event.key === 'Enter') this._applyCash(Number(cash.value));" in page
-    assert 'this.options.onSetting(\'sim_initial_cash\', amount);' in page
+    assert "if (event.key === 'Enter') applyCash(pg, Number(cash.value));" in page
+    assert "pg.options.onSetting('sim_initial_cash', amount);" in page
 
 
 def test_backend_apply_sim_setting(tmp_path, monkeypatch):

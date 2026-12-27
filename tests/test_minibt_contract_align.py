@@ -70,7 +70,7 @@ def test_contract_frame_handles_missing_main_frame():
     stub = _Stub()
     stub.strategy = 'S'
     stub.loader = lambda strategy, contract: pd.DataFrame({'time': times})
-    result = _contract_frame = stub._contract_frame
+    _contract_frame = stub._contract_frame
     # chart 都没有
     stub.chart = type('C', (), {'candle_data': pd.DataFrame()})()
     assert list(_contract_frame('B')['time']) == times

@@ -227,12 +227,12 @@ def test_frontend_overlay_row_has_disabled_run_toggles():
 
 def test_frontend_editor_has_overlay_button():
     panel = _read('editor-panel.ts')
-    assert "this._button('只读叠加'" in panel
+    assert "this._button(t('editor.toolbar.overlay')" in panel
     assert 'overlay: !!overlay,' in panel
     assert '只读叠加目前只支持本地图表' in panel
     page = _read('local-chart-page.ts')
     assert 'private overlayItems: Array<{ name: string; key: string }> = [];' in page
-    assert '只读叠加 · ${item.name}（删除）' in page
+    assert '只读叠加 · ${item.name}' in page
     assert "kind: 'overlay'" in page
 
 

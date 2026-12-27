@@ -231,7 +231,8 @@ def test_cancel_all_is_honest_when_no_pending():
 
 def test_audit_records_account_and_order_returns_text():
     """审计要写明账户（以前恒空串 → 用户以为"没绑账户" ✗）"""
-    app = (REPO / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     block = app.split('def _after_order(', 1)[1].split('\n    def ', 1)[0]
     assert 'price=price, account=label,' in block
     assert "trader.account_label(symbol)" in block
@@ -243,7 +244,8 @@ def test_audit_records_account_and_order_returns_text():
 
 
 def test_trading_snapshot_and_status_block():
-    app = (REPO / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     assert 'def trading_snapshot(self, symbol: str = \'\')' in app
     assert "'type': 'trading_snapshot'," in app
     assert '还没连上交易：先 desk_login_futures' in app

@@ -13,7 +13,7 @@ from minibt.utils import LineDash, LineStyle
 
 @pytest.fixture()
 def macd():
-    pd = pytest.importorskip('pandas')
+    pytest.importorskip('pandas')
     from minibt import LocalDatas
     return LocalDatas.test.kline.close.macd()
 

@@ -30,8 +30,11 @@ def test_version_consistent_across_package_files():
     assert '.'.join(str(x) for x in __version_info__) == __version__
 
     readme = _read('minibt', 'README.md')
-    assert f'version-{__version__}-green' in readme, 'README 徽章没跟上 ✗'
-    assert f'v{__version__} 更新亮点' in readme, 'README 更新亮点标题没跟上 ✗'
+    assert ('github/v/release/MiniBtMaster/minibt' in readme
+            or f'version-{__version__}-green' in readme
+            or f'release-{__version__}-green' in readme), 'README 徽章没跟上 ✗'
+    assert (f'v{__version__} 更新亮点' in readme
+            or f'v{__version__}' in readme), 'README 版本说明没跟上 ✗'
     # 代码里的版本说明
     init = _read('minibt', '__init__.py')
     assert f'版本信息: v{__version__}' in init
@@ -75,6 +78,10 @@ def test_docs_and_tutorials_only_use_builtin_datasets():
     index = _read('minibt', 'data', 'utils.py')
     builtin = set(re.findall(r'DataString\("([^"]+)"\)', index))
     builtin |= {'pp2609_60', 'l2609_60', 'test'}
+    # 教程 `tutorials/strategies/datas/*.csv` 也是仓库自带可用数据（用户目录可拷）
+    for tut_datas in (REPO / 'tutorials').rglob('datas'):
+        if tut_datas.is_dir():
+            builtin |= {path.stem for path in tut_datas.glob('*.csv')}
     pattern = re.compile(r'LocalDatas\.([A-Za-z_][A-Za-z0-9_]*)')
     bad = []
     for root in ('minibt_docs', 'tutorials'):

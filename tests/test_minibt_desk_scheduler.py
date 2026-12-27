@@ -605,7 +605,7 @@ def test_task_table_stays_inside_page():
     assert '已停用' in text and 'disabled_reason' in text
     # 长原因只放 title（悬停看），不再拼进单元格文本
     assert "title=\"${esc((row.disabled_reason || '')" in text
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-suite-table-wrap' in css
     assert 'table-layout: fixed' in css
     assert 'text-overflow: ellipsis' in css

@@ -1,5 +1,6 @@
 """P40：工具栏重排 / 移除播放条导出历史 / 回放（miniqt 同款）✓"""
 import pathlib
+from desk_source import legacy_app_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DESK_TS = ROOT / 'jslib' / 'src' / 'desk'
@@ -18,11 +19,17 @@ def test_layout_and_tools_sit_left_of_trade():
     page = _page()
     tail = page.split('const deleteIndicator = this._toolButton(', 1)[1]
     tail = tail.split('toolbar.append(', 1)[1].split(');', 1)[0]
-    assert tail.index('layoutButton') < tail.index('tradeButton')
+    # 「交易 / 编辑器」按钮已移到图表底栏，不再在工具栏里 ✓
+    assert 'tradeButton' not in tail
     # P50：画线移到「持仓线」左边（用户要求）✓
     assert tail.index('lineButton') < tail.index('ticketButton')
     assert tail.index('ticketButton') < tail.index('layoutButton')
-    assert tail.index('layoutButton') < tail.index('tradeButton')
+    assert tail.index('layoutButton') < tail.index('shotButton')
+    # 底栏：dock 按钮紧跟在「全部」右边 ✓
+    bar = (DESK_TS / 'chart-bottom-bar.ts').read_text(encoding='utf-8')
+    assert bar.index('rangeWrap.appendChild(allButton)')
+    assert bar.index('rangeWrap.appendChild(allButton)') \
+        < bar.index('rangeWrap.appendChild(dockButton)')
 
 
 # ------------------------------------------------------- ② 移除报价页专属按钮
@@ -78,7 +85,7 @@ def test_replay_seek_passed_to_backend():
     page = _page()
     assert "this.options.onCommand?.('replay', {" in page
     assert 'seek: this.replaySeek,' in page
-    app = _read('minibt/desk/app.py')
+    app = legacy_app_source()
     assert "seek = float(payload.get('seek') or 0.1)" in app
     assert "'seek': seek," in app
 

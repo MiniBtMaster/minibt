@@ -1,3 +1,4 @@
+from desk_source import legacy_editor_source
 from desk_source import legacy_app_source
 """P45/P46：代码编辑器（个人指标 / 策略）+ 可拖底部面板 ✓"""
 import pathlib
@@ -67,17 +68,21 @@ def test_editor_is_lazy_loaded():
     editor = (DESK_TS / 'code-editor.ts').read_text(encoding='utf-8')
     assert 'desk-editor.js' in editor
     assert 'window.DeskCodeEditor' in editor
-    # desk.js 里不能再有 @codemirror（否则首屏白胖 ✗）
+    # desk.js 里不能再有 @codemirror（否则首屏白胖 ✗）；
+    # 编辑器面板 / CodeMirror 都在懒加载包里 ✓
     built = (ROOT / 'pylightcharts' / 'js' / 'desk.js').read_text(
         encoding='utf-8', errors='ignore')
-    assert "import('@codemirror/merge')" in built or 'desk-editor.js' in built
+    assert '@codemirror' not in built
+    loader = (DESK_TS / 'editor-panel-loader.ts').read_text(encoding='utf-8')
+    assert 'desk-editor-panel.js' in loader
     assert (ROOT / 'pylightcharts' / 'js' / 'desk-editor.js').is_file()
+    assert (ROOT / 'pylightcharts' / 'js' / 'desk-editor-panel.js').is_file()
     bundle = (DESK_TS / 'editor-bundle.ts').read_text(encoding='utf-8')
     assert 'DeskCodeEditor' in bundle and 'EditorView' in bundle
 
 
 def test_editor_panel_sections():
-    panel = (DESK_TS / 'editor-panel.ts').read_text(encoding='utf-8')
+    panel = legacy_editor_source()
     # P57 起文件树改成「资源管理器」（不再分个人指标 / 策略两栏 ✓）
     for text in ('新建 ▾', '保存', '语法检查', '格式化', '加到图表', '刷新',
                  '刷新指标策略', '打开目录'):
@@ -88,12 +93,15 @@ def test_editor_panel_sections():
 
 def test_editor_button_before_trade():
     page = (DESK_TS / 'chart-page.ts').read_text(encoding='utf-8')
-    # P60：两个按钮合并成「交易/编辑器」一个 ✓
-    assert "'交易/编辑器'" in page
-    assert "const editorButton = tradeButton;" in page
+    shared = (DESK_TS / 'chart-page-shared.ts').read_text(encoding='utf-8')
+    bar = (DESK_TS / 'chart-bottom-bar.ts').read_text(encoding='utf-8')
+    # 编辑器 / 交易合并成底部面板按钮（交易 / 编辑器），已移到图表底栏 ✓
+    assert '交易 / 编辑器' in bar
+    assert 'const tradeButton = this._toolButton(' not in page
+    assert 'toggleDock' in shared
     assert 'openEditor(): void' in page
     tail = page.split('toolbar.append(', 1)[1].split(');', 1)[0]
-    assert tail.index('editorButton') < tail.index('bookButton')
+    assert 'tradeButton' not in tail
 
 
 def test_dock_splitter_draggable():

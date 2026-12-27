@@ -46,7 +46,7 @@ def test_pylightcharts_light_separator_is_pale():
 def test_backtest_placeholder_follows_theme():
     """回测中 / 优化中还没图表 → iframe 占位页底色跟主题（不能写死黑 ✗）"""
     page = _read('jslib/src/desk/strategy-lab-page.ts')
-    assert "const light = this.options.theme === 'light';" in page
+    assert "const light = themeMode(this.options.theme) === 'light';" in page
     assert "background:${light ? '#ffffff' : '#111111'}" in page
     assert "color:${light ? '#5c6672' : '#9aa4b2'}" in page
     assert 'background:#111;color:#9aa4b2' not in page
@@ -58,7 +58,7 @@ def test_backtest_placeholder_follows_theme():
 
 def test_backtest_iframe_background_follows_theme():
     """iframe 自身的 CSS 底色：以前写死 #000 → 还没装图表时浅色下一片黑 ✗"""
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     rules = [line for line in css.splitlines()
              if line.startswith('.desk-strategy-iframe')]
     assert rules, 'desk.css 里找不到 .desk-strategy-iframe'

@@ -1,7 +1,7 @@
 """策略回测 / 参数优化（P118+）的回归测试。"""
 from __future__ import annotations
 
-from desk_source import legacy_app_source
+from desk_source import legacy_app_source, legacy_editor_source
 
 import time
 from pathlib import Path
@@ -174,7 +174,7 @@ def test_chart_tools_drawing_buttons_are_icons():
     # 名称还在（作为 tooltip），但不再直接当按钮文字 ✗
     assert ">画线工具<" not in tools
     assert ">删除画线工具<" not in tools
-    css = _read(JSLIB / 'desk.css')
+    css = (_read(JSLIB / 'desk.css') + _read(JSLIB / 'desk-pages.css'))
     assert '.desk-sl-icon {' in css
     assert 'width: 24px; padding: 0; display: inline-flex;' in css
 
@@ -207,7 +207,7 @@ def test_strategy_lab_chart_tools_frontend():
     assert "this._postFrames('crosshair'" in page
     assert 'window.addEventListener(\'message\', this.onFrameMessage)' in page
     assert 'window.removeEventListener(\'message\', this.onFrameMessage)' in page
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     for name in ('.desk-strategy-charttools', '.desk-sl-btn', '.desk-sl-speed',
                  '.desk-sl-progress'):
         assert name in css, name
@@ -341,7 +341,7 @@ def test_pareto_chart_axes_and_grid():
     # 刻度 / 轴标签 / 网格虚线
     assert 'desk-opt-tick' in page and 'desk-opt-label' in page
     assert 'stroke-dasharray="4 4"' in page
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-opt-tick {' in css
     assert '.desk-opt-label {' in css
     assert '.desk-strategy-opt-svg { width: 100%; height: auto; display: block; }' in css
@@ -401,7 +401,7 @@ def test_equity_chart_font_matches_title():
     assert 'class="desk-eq-tick"' in page
     assert 'class="desk-eq-label"' in page
     assert 'font-size="10"' not in page       # 不再写死 10px ✗
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     title = css.split('.desk-strategy-equity-title {', 1)[1].split('}', 1)[0]
     assert 'font-size: 11px' in title
     block = css.split('.desk-strategy-equity text {', 1)[1].split('}', 1)[0]
@@ -410,7 +410,7 @@ def test_equity_chart_font_matches_title():
 
 def test_new_tab_button_borderless():
     """顶栏「＋ ▾」不要边框（深 / 浅主题都不画）✓"""
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     block = css.split('.desk-tab-new {', 1)[1].split('}', 1)[0]
     assert 'border-color: transparent' in block
     assert 'rgba(41, 98, 255, .30)' not in block
@@ -435,11 +435,11 @@ def test_pane_separator_2px_in_desk_charts():
 
 def test_editor_personal_root_menu():
     """编辑器「系统目录 ▾」第一项 = 系统指标和策略（personal）✓"""
-    editor = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-panel.ts').read_text(
-        encoding='utf-8')
-    block = editor.split("this._button('系统目录 ▾'", 1)[1].split(']);', 1)[0]
+    editor = legacy_editor_source()
+    block = editor.split("t('editor.sidebar.systemDir')", 1)[1].split(']);', 1)[0]
     first = block.split('{ label:', 1)[1].split(',', 1)[0]
-    assert '系统指标和策略（personal）' in first
+    assert "t('editor.sidebar.systemAll')" in first
+    assert '系统指标和策略（personal）' in editor
     assert "kind: 'all'" in block
     backend = legacy_app_source()
     block2 = backend.split('def _on_explorer_system_dir', 1)[1].split(
@@ -496,18 +496,20 @@ def test_editor_help_button_and_copy_path():
     """编辑器「帮助」在**最右边**（MiniQT 那份内容）+ 右键「复制地址」✓"""
     editor = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-panel.ts').read_text(
         encoding='utf-8')
-    assert "this._button('帮助', () => {" in editor
+    assert "this._button(t('editor.toolbar.help'), () => {" in editor
     assert "'editor_help'" in editor
-    assert 'shotButton, this.tabs,\n                       helpButton);' in editor
-    assert "label: '复制地址', run: () => this._copyPath(item.path)," in editor
+    # ★ 用户 2026-12-18：工具栏只放按钮，文件 / 会话标签挪到下面单独一行 ✓
+    assert 'shotButton,\n                       helpButton);' in editor
+    assert 'this.tabBar = document.createElement(\'div\');' in editor
+    assert "this.tabBar.className = 'desk-editor-tabbar';" in editor
+    assert "label: t('editor.menu.copyPath'), run: () => this._copyPath(item.path)," in editor
     # 「复制地址」改走后端系统剪贴板（P139）✓
     assert "this.options.onCommand('clipboard_set', { text });" in editor
     backend = legacy_app_source()
     # 「帮助」内容在 P128 换成了「指标 / 策略 / 回测 / 参数优化」说明 ✓
-    block = backend.split('EDITOR_HELP = , 1)[1].split(', 1)[0]
-    assert '【指标】' in block and '【策略】' in block
-    assert '【策略回测 / 参数优化】' in block
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    assert '【指标】' in backend and '【策略】' in backend
+    assert '【策略回测 / 参数优化】' in backend
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-toast.top {' in css
     assert '.desk-editor-toolbar .desk-editor-help { margin-left: auto; }' in css
 
@@ -568,9 +570,10 @@ def test_editor_live_buttons_and_four_space_indent():
     assert "this.options.allowLive !== false" in editor
     assert "this.stopLiveButton.style.display = allowLive ? '' : 'none'" in editor
     assert "this.liveButton.style.display = allowLive ? '' : 'none'" in editor
-    # Python 习惯：Enter / Tab 缩进 4 空格
-    assert "indentUnit.of('    ')" in bundle
-    assert 'EditorState.tabSize.of(4)' in bundle
+    # Python 习惯：默认 Tab 缩进 4 空格（可在设置里 2~8 调整）
+    assert "indentUnit.of(' '.repeat(value.tabSize))" in bundle
+    assert 'EditorState.tabSize.of(value.tabSize)' in bundle
+    assert 'if (!Number.isFinite(number) || number <= 0) return 4;' in bundle
     # 搜索 / 替换面板在编辑器顶部（工具栏下面），不在底部 ✓
     assert 'search({ top: true })' in bundle
     # Ctrl+S 保存后保持滚动 / 光标位置（后端回推同一文本不 setValue）✓

@@ -76,7 +76,7 @@ def test_menu_item_supports_inline_delete():
     assert 'onDelete?: () => void;' in menu
     assert 'desk-menu-remove' in menu
     assert 'event.stopPropagation();' in menu
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-menu-remove' in css
 
 
@@ -98,6 +98,6 @@ def test_quote_and_chart_pages_both_open_history():
     assert 'showExportHistory(' in chart
     assert "'export_remove'" in chart and "'exports_clear'" in chart
     app = _read('jslib/src/desk/app.ts')
-    assert 'page.setExports(items)' in app
+    assert 'this.quotePage?.setExports(items);' in app
     assert "this.send('export_remove', { path })" in app
     assert "this.send('exports_clear', {})" in app

@@ -6,8 +6,7 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PI_CHAT = (ROOT / 'jslib' / 'src' / 'desk' / 'pi-chat.ts').read_text(
     encoding='utf-8')
-CSS = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(
-    encoding='utf-8')
+CSS = ((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
 
 
 def test_nav_nodes_have_no_native_title():

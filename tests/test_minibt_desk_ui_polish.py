@@ -65,16 +65,18 @@ def test_book_amount_is_short():
 
 
 def test_dark_scrollbars_and_tooltips():
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     assert 'body.theme-dark { color-scheme: dark; }' in css
     assert '.desk-book-ticks::-webkit-scrollbar-thumb' in css
     assert 'body.theme-dark .desk-book-ticks::-webkit-scrollbar-thumb' in css
 
     chart = _read(DESK_TS / 'chart-page.ts')
-    # 所有工具栏按钮都带 tooltip ✓
-    for tip in ('价格预警', '画线工具箱', '布局：单图', '显示 / 隐藏下方',
-                '显示 / 隐藏右侧', '截图（PNG）'):
+    bar = _read(DESK_TS / 'chart-bottom-bar.ts')
+    # 所有工具栏按钮都带 tooltip ✓（「交易 / 编辑器」按钮已移到图表底栏）
+    for tip in ('价格预警', '画线工具箱', '布局：单图', '显示 / 隐藏右侧',
+                '截图（PNG）'):
         assert tip in chart, tip
+    assert '显示 / 隐藏下方' in bar
 
 
 # --------------------------------------------- 3) 工具栏顺序 / 交易与报价开关
@@ -84,7 +86,7 @@ def test_toolbar_order_and_toggles():
     assert 'spacer,' in chart
     tail = chart.split('spacer,', 1)[1].split(');', 1)[0]
     assert tail.strip().endswith('shotButton')
-    assert 'tradeButton' in tail and 'bookButton' in tail
+    assert 'bookButton' in tail and 'tradeButton' not in tail
     assert 'toggleDock' in chart and 'toggleBook' in chart
     assert 'this.dock.element.style.display' in chart
     assert 'this.book.element.style.display' in chart

@@ -19,6 +19,13 @@ def _read(path):
     return pathlib.Path(path).read_text(encoding='utf-8')
 
 
+def _built_ui() -> str:
+    """拼接所有桌面端构建 chunk（懒加载后字符串分布在不同 chunk）✓"""
+    root = REPO / 'pylightcharts' / 'js'
+    return ''.join(_read(path) for path in sorted(root.glob('desk*.js'))) \
+        + _read(root / 'bundle.js')
+
+
 @pytest.fixture()
 def prefs_file(tmp_path, monkeypatch):
     monkeypatch.setattr(user_prefs, 'PREFS_FILE', str(tmp_path / 'prefs.json'))
@@ -203,20 +210,32 @@ def test_replay_without_data_warns(prefs_file):
 # ----------------------------------------------------------------- 前端
 def test_chart_toolbar_matches_miniqt():
     chart = _read(DESK_TS / 'chart-page.ts')
-    # 右侧那一组（miniqt 顺序）：删除指标 / 清空画线 / 持仓线 / 联动 /
-    # 买卖盘 / **布局 / 画线** / 交易 / 二级报价 / 截图（截图最右 ✓）
+    # 当前工具栏（Talyx 对齐后）：左侧 周期 / 图表类型 / 指标 / 模板 /
+    # 预警 / 回放 / 撤销重做；右侧 显示隐藏 / 删除 / 画线 / 联动 /
+    # 买卖盘 / 布局 / 截图。旧的「清空画线」「二级报价」按钮已分别
+    # 由右侧对象树菜单与侧栏取代；「交易 / 编辑器」在底栏 ✓
     order = chart.split("const deleteIndicator = this._toolButton(", 1)[1]
     order = order.split("toolbar.append(", 1)[1]
     tail = order.split(");", 1)[0]
-    # P77：持仓线按钮删掉了（设置 → 图表配置 里统一开关 ✓）
-    for key in ('deleteIndicator', 'clearDrawings',
-                'linkButton', 'ticketButton',
-                'layoutButton', 'lineButton', 'tradeButton', 'bookButton',
+    for key in ('eyeButton', 'deleteIndicator', 'lineButton',
+                'linkButton', 'ticketButton', 'layoutButton',
                 'shotButton'):
         assert key in tail, key
-    # ★ 布局 / 画线工具在「交易」**左边**（用户要求 ✓）
-    assert tail.index('layoutButton') < tail.index('tradeButton')
-    assert tail.index('lineButton') < tail.index('tradeButton')
+    assert tail.index('eyeButton') < tail.index('deleteIndicator')
+    assert tail.index('lineButton') < tail.index('layoutButton')
+    assert tail.index('layoutButton') < tail.index('shotButton')
+    # 已移除的按钮不再拼进 toolbar（仅允许保留说明注释）
+    assert 'bookButton,' not in tail
+    assert '/* bookButton 已移除' in tail
+    # 清空画线仍作为页面方法保留（右键 / 对象树 / 工具箱调用）✓
+    assert 'clearDrawings(): void' in chart
+    assert 'this._drawings().clear(this._drawingKey());' in chart
+    # ★ 「交易 / 编辑器」按钮已移到图表底栏（「全部」右边）✓
+    assert 'tradeButton' not in tail
+    bar = _read(DESK_TS / 'chart-bottom-bar.ts')
+    assert '交易 / 编辑器' in bar
+    assert bar.index('rangeWrap.appendChild(allButton)') \
+        < bar.index('rangeWrap.appendChild(dockButton)')
     # 左侧保留 周期 / 图表类型 / 指标 / 模板 / 预警 / 回放 ✓
     head = order.split("spacer", 1)[0]
     for key in ('cycleButton', 'kindButton', 'indicatorButton',
@@ -241,7 +260,7 @@ def test_replay_position_link_source():
     for key in ('class SaveLayoutDialog', 'class LayoutManager',
                 '保存当前布局', '布局名称'):
         assert key in dialogs, key
-    bundle = _read(REPO / 'pylightcharts' / 'js' / 'desk.js')
+    bundle = _built_ui()
     for key in ('desk-replay-bar', 'desk-lg-mask', 'layout_apply'):
         assert key in bundle, key
 
@@ -330,9 +349,9 @@ def test_frontend_per_cell_and_replay_indicators():
     for key in ('setCellIndicators', 'setCellIndicatorMap', 'layers', '_applyReplayIndicators',
                 'replayIndicators', 'exitReplay', 'desk-cell-sub'):
         assert key in chart, key
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     assert '.desk-cell-main' in css and '.desk-cell-sub' in css
-    bundle = _read(REPO / 'pylightcharts' / 'js' / 'desk.js')
+    bundle = _built_ui()
     assert 'desk-cell-sub' in bundle
 
 
@@ -504,7 +523,7 @@ def test_frontend_params_dialog_and_replay_cells():
     for key in ('openLayoutParams', 'layoutParams', 'replayCells',
                 'layout_update'):
         assert key in chart, key
-    bundle = _read(REPO / 'pylightcharts' / 'js' / 'desk.js')
+    bundle = _built_ui()
     assert '编辑指标参数' in bundle and 'layout_update' in bundle
 
 
@@ -629,10 +648,10 @@ def test_legend_and_ticket_source():
                 "toast('回放结束",
                 "'replay_exit'"):
         assert key in chart, key
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     for key in ('.desk-legend', '.desk-legend-row', '.desk-ticket'):
         assert key in css, key
-    bundle = _read(REPO / 'pylightcharts' / 'js' / 'desk.js')
+    bundle = _built_ui()
     for key in ('desk-legend-ohlc', 'desk-ticket', '回放结束'):
         assert key in bundle, key
 
@@ -654,10 +673,10 @@ def test_param_popover_and_ticket_source():
     assert "Number((data?.asks || [])[0]?.price)" in bar
     for key in ('desk-ticket-side', 'desk-ticket-spread'):
         assert key in bar, key
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     for key in ('.desk-ticket-side', '.desk-ticket-spread'):
         assert key in css, key
-    bundle = _read(REPO / 'pylightcharts' / 'js' / 'desk.js')
+    bundle = _built_ui()
     for key in ('desk-pp-input', 'desk-ticket-side', 'desk-ticket-spread'):
         assert key in bundle, key
 
@@ -668,7 +687,7 @@ def test_multi_cell_legend_source():
                 'cellItems', 'cellHidden', 'desk-legend-title',
                 'this._buildLegend();'):
         assert key in chart, key
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     for key in ('.desk-legend-cell', '.desk-legend-title'):
         assert key in css, key
 
@@ -687,7 +706,7 @@ def test_native_legend_and_settings_menu_source():
     for key in ('export function openIndicatorSettings', 'LINE_STYLES',
                 '价格线', '价格标签', '删除指标', '应用'):
         assert key in menu, key
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     for key in ('.desk-legend-native-row', '.desk-legend-gear'):
         assert key in css, key
 
@@ -725,7 +744,7 @@ def test_template_picker_summary_source():
         assert key in source, key
     chart = _read(DESK_TS / 'chart-page.ts')
     assert 'editTemplateParams' in chart
-    bundle = _read(REPO / 'pylightcharts' / 'js' / 'desk.js')
+    bundle = _built_ui()
     for key in ('pylc-tp-params', 'desk-legend-gear', 'desk-is-title'):
         assert key in bundle, key
 

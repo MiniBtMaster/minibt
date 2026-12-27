@@ -108,14 +108,15 @@ def test_switch_cycle_blocked_by_strategy():
     assert '先删除策略' in message
 
 
-def test_switch_cycle_local_chart_is_refused():
-    """本地图表：周期由 CSV 决定 → 明确拒绝（别去改实时 tab ✗）✓"""
+def test_switch_cycle_local_chart_requires_local_data():
+    """本地图表没有加载数据 → 拒绝且不碰实时 tab；
+    加载后的大周期重采样见 `test_minibt_desk_local_cycle.py` ✓"""
     desk = _desk()
     assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 300,
                                'local': True}) is False
     assert desk.tabs[SYMBOL]['cycle'] == 60
     message = str(getattr(desk, '_cycle_error', ''))
-    assert '本地图表' in message and 'CSV' in message
+    assert '本地图表' in message
 
 
 class _FakeDesk:
@@ -174,10 +175,25 @@ class _OfflineFeed(Feed):
 
 
 class _EmptyCycleFeed(Feed):
-    """行情源可用，但这个周期没有数据（例如 300 秒没有历史）✓"""
+    """行情源可用，但这个周期首拍只有占位表（历史还没下载完）✓"""
 
     def klines(self, symbol, cycle, length=500):
         if int(cycle) == 300:
+            frame = _frame(step=cycle)
+            frame['datetime'] = 0
+            frame['close'] = np.nan
+            frame['open'] = np.nan
+            frame['high'] = np.nan
+            frame['low'] = np.nan
+            return frame
+        return _frame(step=cycle)
+
+
+class _NoneCycleFeed(Feed):
+    """行情源可用，但这个周期直接取不到（None / 异常）✓"""
+
+    def klines(self, symbol, cycle, length=500):
+        if int(cycle) == 900:
             return None
         return _frame(step=cycle)
 
@@ -330,3 +346,373 @@ def test_repeat_same_cycle_is_not_treated_as_warmup():
     info = desk.tabs[SYMBOL]
     assert '_cycle_wait' not in info
     assert info['cycle'] == 60
+
+
+def test_cycle_none_rejects_without_stopping_previous_updates():
+    """取不到数据（frame=None）→ 直接提示 + 保持上一个周期，不冻结图表 ✓"""
+    desk = _desk()
+    feed = _NoneCycleFeed()
+    desk.feeds = [feed]
+    desk.futures = feed
+    desk.tabs[SYMBOL]['feed'] = feed
+    # 先成功切到 5 分钟
+    assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 300}) is True
+    assert desk.tabs[SYMBOL]['cycle'] == 300
+    desk.sent.clear()
+    # 再从 5 分钟切月线：None → 立即拒绝，保持 300（而不是最初 60）
+    assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 900}) is False
+    info = desk.tabs[SYMBOL]
+    assert info['cycle'] == 300
+    assert (info.get('layout', {}).get('cycles') or [])[0] == 300
+    assert '_cycle_wait' not in info
+    patches = _patches(desk)
+    asserts = [item for item in patches if item.get('type') == 'cycle']
+    assert asserts and asserts[-1]['cycle'] == 300
+    assert asserts[-1]['cell'] == 0
+    toasts = [item for item in patches if item.get('type') == 'toast']
+    assert toasts and '无法获取' in str(toasts[-1].get('text') or '')
+    assert toasts[-1].get('placement') == 'top'
+    # 下一拍仍按 300 秒取数并正常推送 K 线（图表不冻结 ✓）
+    desk.sent.clear()
+    info['_kline_at'] = 0
+    desk._refresh_tabs()
+    klines = [item for item in _patches(desk) if item.get('type') == 'kline']
+    assert klines and klines[-1].get('bars')
+
+
+def test_warmup_falls_back_to_previous_cycle_data():
+    """新周期占位表等待期间，继续用上一个周期刷新图表（不停更）✓"""
+    desk = _desk()
+    warm = _WarmupFeed()
+    desk.feeds = [warm]
+    desk.futures = warm
+    desk.tabs[SYMBOL]['feed'] = warm
+    assert warm.ready is False
+    # 先 60 秒已显示
+    desk._refresh_tabs()
+    desk.sent.clear()
+    # 60 → 300：首拍占位表 → 接受 300 但进入等待
+    assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 300}) is True
+    info = desk.tabs[SYMBOL]
+    assert info['cycle'] == 300 and info.get('_cycle_wait')
+    desk.sent.clear()
+    # 下一拍 300 仍无数据 → 自动用旧周期 60 秒数据继续推，图不停
+    desk._refresh_tabs()
+    klines = [item for item in _patches(desk) if item.get('type') == 'kline']
+    assert klines and klines[-1].get('bars')
+    assert '_cycle_wait' in desk.tabs[SYMBOL]
+    # 300 数据到了 → 全量切到新周期并清除等待标记
+    warm.ready = True
+    desk.sent.clear()
+    desk._refresh_tabs()
+    patches = _patches(desk)
+    klines = [item for item in patches if item.get('type') == 'kline']
+    assert klines and klines[-1].get('replace') is True
+    assert '_cycle_wait' not in desk.tabs[SYMBOL]
+    confirms = [item for item in patches if item.get('type') == 'cycle']
+    assert confirms and confirms[-1]['cycle'] == 300
+    assert confirms[-1]['cell'] == 0
+
+
+def test_warmup_timeout_restores_last_successful_cycle():
+    """5 分钟成功后切月线（占位表等待超时）→ 必须回到 5 分钟而不是最初 1 分钟 ✓"""
+    desk = _desk()
+
+    class _MonthWarmupFeed(Feed):
+        def klines(self, symbol, cycle, length=500):
+            frame = _frame(step=cycle)
+            if int(cycle) == 900:
+                frame['datetime'] = 0
+                frame['close'] = np.nan
+                frame['open'] = np.nan
+                frame['high'] = np.nan
+                frame['low'] = np.nan
+            return frame
+
+    feed = _MonthWarmupFeed()
+    desk.feeds = [feed]
+    desk.futures = feed
+    desk.tabs[SYMBOL]['feed'] = feed
+    assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 300}) is True
+    assert desk.tabs[SYMBOL]['cycle'] == 300
+    assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 900}) is True
+    info = desk.tabs[SYMBOL]
+    wait = info.get('_cycle_wait') or {}
+    assert wait.get('previous') == 300
+    wait['at'] -= (float(desk.CYCLE_WARMUP_SECONDS) + 1.0)
+    desk.sent.clear()
+    desk._watch_cycle_warmup(SYMBOL, info)
+    assert info['cycle'] == 300
+    assert (info.get('layout', {}).get('cycles') or [])[0] == 300
+    reverts = [item for item in _patches(desk) if item.get('type') == 'cycle']
+    assert reverts and reverts[-1]['cycle'] == 300
+
+
+def test_nan_close_placeholder_keeps_previous_cycle_updating():
+    """datetime 有效但 close=NaN 的占位表 → 仍用上一周期刷新，绝不能卡死 ✓"""
+    desk = _desk()
+
+    class _NanCloseMonthFeed(Feed):
+        def __init__(self):
+            self.bump = 0
+            self.requests = []
+
+        def klines(self, symbol, cycle, length=500):
+            self.requests.append(int(cycle))
+            frame = _frame(step=cycle)
+            if int(cycle) == 900:
+                frame['close'] = np.nan
+                frame['open'] = np.nan
+                frame['high'] = np.nan
+                frame['low'] = np.nan
+                return frame
+            if int(cycle) == 300:
+                # 每次调用让最后一根变化，验证 fallback 后仍在推进行情 ✓
+                self.bump += 1
+                frame.loc[frame.index[-1], 'close'] += self.bump
+                frame.loc[frame.index[-1], 'high'] += self.bump
+            return frame
+
+    feed = _NanCloseMonthFeed()
+    desk.feeds = [feed]
+    desk.futures = feed
+    desk.tabs[SYMBOL]['feed'] = feed
+    assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 300}) is True
+    assert desk.tabs[SYMBOL]['cycle'] == 300
+    assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 900}) is True
+    assert (desk.tabs[SYMBOL].get('_cycle_wait') or {}).get('previous') == 300
+    desk.sent.clear()
+    desk._refresh_tabs()
+    klines = [item for item in _patches(desk) if item.get('type') == 'kline']
+    assert klines and klines[-1].get('bars'), '占位表等待期间要用 5 分钟数据继续推送'
+    assert 300 in feed.requests
+    # 再推一拍：仍能继续刷新（不是只推一次就卡住）
+    desk.sent.clear()
+    desk._refresh_tabs()
+    klines = [item for item in _patches(desk) if item.get('type') == 'kline']
+    assert klines and klines[-1].get('bars')
+
+
+def test_tianqin_over_28_days_rejected_without_requesting_klines():
+    """天勤最大支持 28 天；30 天必须在调 klines 前拦截（避免断线/卡图）✓"""
+    desk = _desk()
+    calls = []
+
+    class _Feed28(Feed):
+        def klines(self, symbol, cycle, length=500):
+            calls.append(int(cycle))
+            assert int(cycle) <= 86400 * 28, '不应向天勤请求超过 28 天的周期'
+            return _frame(step=cycle)
+
+    feed = _Feed28()
+    desk.feeds = [feed]
+    desk.futures = feed
+    desk.tabs[SYMBOL]['feed'] = feed
+    assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 300}) is True
+    calls.clear()
+    desk.sent.clear()
+    assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 2592000}) is False
+    assert calls == []
+    info = desk.tabs[SYMBOL]
+    assert info['cycle'] == 300
+    assert (info.get('layout', {}).get('cycles') or [])[0] == 300
+    patches = _patches(desk)
+    toasts = [item for item in patches if item.get('type') == 'toast']
+    assert toasts and '28 天' in str(toasts[-1].get('text') or '')
+    reverts = [item for item in patches if item.get('type') == 'cycle']
+    assert reverts and reverts[-1]['cycle'] == 300
+    # 图表继续按 300 秒刷新
+    desk.sent.clear()
+    info['_kline_at'] = 0
+    desk._refresh_tabs()
+    assert any(item.get('type') == 'kline' for item in _patches(desk))
+
+
+def test_tianqin_arbitrary_seconds_under_one_day():
+    """天勤日线以内任意整数秒（17 / 120 / 3400）都要能切 ✓"""
+    desk = _desk()
+    feed = Feed()
+    desk.feeds = [feed]
+    desk.futures = feed
+    desk.tabs[SYMBOL]['feed'] = feed
+    for cycle, label in ((17, '17秒'), (120, '2分'), (3400, '3400秒')):
+        desk.sent.clear()
+        assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': cycle}) is True
+        info = desk.tabs[SYMBOL]
+        assert info['cycle'] == cycle
+        patches = _patches(desk)
+        confirms = [item for item in patches if item.get('type') == 'cycle']
+        assert confirms and confirms[-1]['cycle'] == cycle
+        assert desk.cycle_label(cycle) == label
+        # 下一拍仍能正常更新
+        desk.sent.clear()
+        info['_kline_at'] = 0
+        desk._refresh_tabs()
+        assert any(item.get('type') == 'kline' for item in _patches(desk))
+
+
+def test_cell_cycle_switch_recomputes_indicators_with_new_cycle():
+    """多布局格 4：2 分钟切 5 分钟，K 线与 MACD 都必须按 5 分钟重算 ✓"""
+    desk = _desk()
+    feed = Feed()
+    desk.feeds = [feed]
+    desk.futures = feed
+    info = desk.tabs[SYMBOL]
+    info['feed'] = feed
+    info['cycle'] = 120
+    info['layout'] = {
+        'cols': 3, 'rows': 3,
+        'symbols': [SYMBOL] * 9,
+        'cycles': [120] * 9,
+        'cells': [{} for _ in range(9)],
+    }
+    info['layout']['symbols'][4] = 'SHFE.i2701'
+    info['layout']['cells'][4] = {
+        'symbol': 'SHFE.i2701', 'indicators': [{'key': 'MACD'}],
+    }
+    desk.tabs[SYMBOL] = info
+    assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 300,
+                               'cell': 4, 'page': f'chart:{SYMBOL}'}) is True
+    info = desk.tabs[SYMBOL]
+    assert info['layout']['cycles'][4] == 300
+    patches = _patches(desk)
+    kline = next(item for item in patches
+                 if item.get('type') == 'kline'
+                 and item.get('cell') == 4)
+    assert kline.get('cycle') == 300
+    bars = kline.get('bars') or []
+    assert len(bars) > 2
+    assert bars[1]['time'] - bars[0]['time'] == 300
+    indicator = next(item for item in patches
+                     if item.get('type') == 'indicator'
+                     and item.get('cell') == 4)
+    assert indicator.get('cycle') == 300
+    lines = [item for item in (indicator.get('items') or [])
+             if str(item.get('key') or '').startswith('MACD_')]
+    assert lines, 'MACD 必须重新算出来'
+    for line in lines:
+        rows = line.get('data') or []
+        assert len(rows) > 2
+        assert rows[1][0] - rows[0][0] == 300, (
+            f"{line.get('key')} 仍是旧周期密度")
+        assert rows[-1][0] == bars[-1]['time']
+
+def test_cell_cycle_fallback_then_new_cycle_forces_indicator_recompute():
+    """格 2..N：新周期首拍占位表 → 先用旧周期 fallback 刷新；新周期数据
+    到达时必须**强制**重算指标，不能被 1 秒节流跳过（否则旧周期指标永久残留，
+    K 线之间出现一格空隔 ✗）"""
+    class _DelayedFeed(Feed):
+        def __init__(self):
+            self.ready = False
+            self.calls = []
+
+        def klines(self, symbol, cycle, length=500):
+            self.calls.append((symbol, int(cycle)))
+            frame = _frame(step=cycle)
+            if int(cycle) == 180 and not self.ready:
+                frame['datetime'] = 0
+                frame['open'] = np.nan
+                frame['high'] = np.nan
+                frame['low'] = np.nan
+                frame['close'] = np.nan
+            return frame
+
+    desk = _desk()
+    feed = _DelayedFeed()
+    desk.feeds = [feed]
+    desk.futures = feed
+    tab = 'SHFE.hc2601'
+    info = {
+        'feed': feed, 'cycle': 120, 'indicators': [],
+        'layout': {
+            'cols': 1, 'rows': 2,
+            'symbols': [tab, 'SHFE.i2701'],
+            'cycles': [120, 120],
+            'cells': [
+                {'symbol': tab, 'indicators': []},
+                {'symbol': 'SHFE.i2701', 'indicators': [{'key': 'MACD'}]},
+            ],
+        },
+    }
+    desk.tabs = {tab: info}
+    desk._page_infos = {}
+    assert desk._on_set_cycle({'symbol': tab, 'cycle': 180,
+                               'cell': 1}) is True
+    info = desk.tabs[tab]
+    assert info['layout']['cycles'][1] == 180
+    # 新周期还没数据 → 第一拍用旧 2 分钟 fallback 刷 K 线 + 指标
+    desk._refresh_tabs()
+    patches = _patches(desk)
+    fallback_ind = [item for item in patches
+                    if item.get('type') == 'indicator'
+                    and item.get('cell') == 1]
+    assert fallback_ind, 'fallback 拍应先用旧周期数据刷指标'
+    node = next(item for item in fallback_ind[-1]['items']
+                if str(item.get('key') or '').startswith('MACD_'))
+    rows = node.get('data') or []
+    assert rows[1][0] - rows[0][0] == 120
+    # 新周期数据到达（同一秒内，必须绕过 1 秒指标节流）
+    feed.ready = True
+    desk.sent.clear()
+    desk._refresh_tabs()
+    patches = _patches(desk)
+    kline = next(item for item in patches
+                 if item.get('type') == 'kline' and item.get('cell') == 1)
+    assert kline.get('cycle') == 180
+    assert kline['bars'][1]['time'] - kline['bars'][0]['time'] == 180
+    indicators = [item for item in patches
+                  if item.get('type') == 'indicator'
+                  and item.get('cell') == 1]
+    assert indicators, '新周期数据到达必须立刻重算指标（不能等下一拍）'
+    lines = [item for item in indicators[-1].get('items') or []
+             if str(item.get('key') or '').startswith('MACD_')]
+    assert lines
+    for line in lines:
+        data = line.get('data') or []
+        assert data[1][0] - data[0][0] == 180, (
+            f"{line.get('key')} 还是旧周期密度")
+        assert data[-1][0] == kline['bars'][-1]['time']
+
+def test_cell0_cycle_fallback_new_cycle_does_not_keep_old_timestamps():
+    """格 1：新周期首拍占位 → fallback 旧周期刷新；新周期数据到达必须
+    完整重算指标，不能走 `mode='last'` 增量把旧周期时间戳留在缓存里 ✗"""
+    class _DelayedFeed(Feed):
+        def __init__(self):
+            self.ready = False
+
+        def klines(self, symbol, cycle, length=500):
+            frame = _frame(step=cycle)
+            if int(cycle) == 180 and not self.ready:
+                frame['datetime'] = 0
+                frame['open'] = np.nan
+                frame['high'] = np.nan
+                frame['low'] = np.nan
+                frame['close'] = np.nan
+            return frame
+
+    desk = _desk(indicators=[{'key': 'MACD'}])
+    feed = _DelayedFeed()
+    desk.feeds = [feed]
+    desk.futures = feed
+    desk.tabs[SYMBOL]['feed'] = feed
+    desk.tabs[SYMBOL]['cycle'] = 120
+    assert desk._on_set_cycle({'symbol': SYMBOL, 'cycle': 180}) is True
+    # fallback 拍：旧 2 分钟 K 线（指标可以暂时还是旧周期）
+    desk._refresh_tabs()
+    feed.ready = True
+    desk.sent.clear()
+    desk._refresh_tabs()
+    patches = _patches(desk)
+    kline = [item for item in patches if item.get('type') == 'kline']
+    assert kline and kline[-1]['bars'][1]['time'] - kline[-1]['bars'][0]['time'] == 180
+    indicators = [item for item in patches
+                  if item.get('type') == 'indicator'
+                  and not item.get('mode')]
+    assert indicators, '新周期到达必须推完整指标补丁（不能只推 last 增量）'
+    lines = [item for item in indicators[-1].get('items') or []
+             if str(item.get('key') or '').startswith('MACD_')]
+    assert lines
+    for line in lines:
+        data = line.get('data') or []
+        assert data[1][0] - data[0][0] == 180
+        assert data[-1][0] == kline[-1]['bars'][-1]['time']

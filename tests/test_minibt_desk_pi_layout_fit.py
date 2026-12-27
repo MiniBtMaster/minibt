@@ -41,7 +41,7 @@ def test_editor_chain_can_shrink():
 
 
 def test_pi_page_and_chat_can_shrink():
-    css = _read('jslib', 'src', 'desk', 'desk.css')
+    css = (_read('jslib', 'src', 'desk', 'desk.css') + _read('jslib', 'src', 'desk', 'desk-pages.css'))
     for selector in ('.desk-pi-page', '.desk-pi-chat', '.desk-pi-body',
                      '.desk-pi-log', '.desk-pi-composer',
                      '.desk-pi-composer-row', '.desk-pi-chips'):
@@ -86,7 +86,7 @@ def test_lsp_badge_uses_short_label():
     # 长句（`LSP 已连接（jedi：补全 / 悬停 / 跳转 / 语法检查）` 236px）压成短标签
     assert 'badge.textContent = short;' in block
     assert 'badge.title' in block            # 完整说明留在 tooltip ✓
-    css = _read('jslib', 'src', 'desk', 'desk.css')
+    css = (_read('jslib', 'src', 'desk', 'desk.css') + _read('jslib', 'src', 'desk', 'desk-pages.css'))
     lsp = _block(css, '.desk-editor-lsp')
     assert 'max-width: 220px' in lsp
     assert 'text-overflow: ellipsis' in lsp

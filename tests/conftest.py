@@ -21,6 +21,11 @@ import tempfile as _tempfile
 
 if not os.environ.get('MINIBT_DESK_OPS_DIR'):
     os.environ['MINIBT_DESK_OPS_DIR'] = _tempfile.mkdtemp(prefix='minibt-pytest-ops-')
+if not os.environ.get('PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION'):
+    os.environ['PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION'] = 'python'
+if not os.environ.get('MINIBT_DESK_INFO_DB'):
+    os.environ['MINIBT_DESK_INFO_DB'] = os.path.join(
+        _tempfile.mkdtemp(prefix='minibt-pytest-info-'), 'info.db')
 # ★ v1.3.8-6：**AI 目录也要隔离** —— 否则跑一次 pytest 就会往用户真实的
 #   `~/.minibt/ai/sessions` 写一堆「定时: ai1 1 条」之类的假会话，
 #   VS Code 的「PI 会话」树里就"无限重复"了 ✗（用户实测）
@@ -176,6 +181,14 @@ def _fresh_desk_prefs(tmp_path, monkeypatch):
         return
     monkeypatch.setattr(user_prefs, 'PREFS_FILE',
                         str(tmp_path / 'desk_user_prefs.json'))
+    # ★ 告警 / 模板 / 工作区同样逐用例隔离：以前用例写真实
+    #   ``~/.minibt/desk_alerts.json``，后面的用例读回假预警 → 跨用例污染 ✗
+    monkeypatch.setattr(user_prefs, 'ALERTS_FILE',
+                        str(tmp_path / 'desk_alerts.json'))
+    monkeypatch.setattr(user_prefs, 'ALERT_TEMPLATES_FILE',
+                        str(tmp_path / 'desk_alert_templates.json'))
+    monkeypatch.setattr(user_prefs, 'WORKSPACE_FILE',
+                        str(tmp_path / 'desk_workspace.json'))
     yield
 
 
@@ -269,3 +282,63 @@ def _reset_indicator_catalog_memory():
         indicator_catalog._MEMORY['stamp'] = None
     except Exception:                                            # noqa: BLE001
         pass
+
+
+@pytest.fixture
+def isolate_desk_prefs(tmp_path, monkeypatch):
+    """每个用例独立的 desk 偏好文件（不读写 ~/.minibt/desk_user_prefs.json）✓"""
+    from minibt.desk import user_prefs
+
+    path = tmp_path / 'desk_user_prefs.json'
+    monkeypatch.setattr(user_prefs, 'PREFS_FILE', str(path))
+    user_prefs._SETTINGS_CACHE['sig'] = None
+    user_prefs._SETTINGS_CACHE['values'] = None
+    return str(path)
+
+
+@pytest.fixture
+def no_login_gate():
+    """offline 单测：放行换合约前的行情源 / 登录体检闸 ✓
+
+    线上 `_session_tab_reason` 是有意的闸；单测没有登录态，需要显式放行。
+    """
+    from minibt.desk.app import Desk
+    had_own = '_session_tab_reason' in Desk.__dict__
+    original = Desk.__dict__.get('_session_tab_reason')
+    Desk._session_tab_reason = lambda self, symbol: ''
+    yield
+    if had_own:
+        Desk._session_tab_reason = original
+    else:
+        # 不能把继承来的方法写进 Desk.__dict__（facade 测试要求只拥有 __init__）
+        try:
+            delattr(Desk, '_session_tab_reason')
+        except AttributeError:
+            pass
+
+
+@pytest.fixture(autouse=True)
+def _reset_pit_clock():
+    """避免前一个用例异常退出时把线程本地 pit 时钟留给后续用例 ✓"""
+    try:
+        from minibt import pit
+        pit.unbind()
+    except Exception:                                            # noqa: BLE001
+        pass
+    yield
+    try:
+        from minibt import pit
+        pit.unbind()
+    except Exception:                                            # noqa: BLE001
+        pass
+
+
+@pytest.fixture(autouse=True)
+def _reset_minibt_logger():
+    """每个用例前后还原 `minibt` logger（防 handler / level 跨用例串扰）✓"""
+    import logging
+    logger = logging.getLogger('minibt')
+    yield
+    logger.handlers = []
+    logger.disabled = False
+    logger.setLevel(logging.NOTSET)

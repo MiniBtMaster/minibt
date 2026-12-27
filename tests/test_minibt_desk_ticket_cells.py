@@ -36,7 +36,9 @@ def _read(relative: str) -> str:
 def test_pages_have_per_cell_tickets(name):
     """两个图表页都用**每格一条**的 `TicketBar`，显隐由工具栏统一控制 ✓"""
     page = _read(f'jslib/src/desk/{name}')
-    assert "from './ticket-bar'" in page
+    common = _read('jslib/src/desk/chart-common.ts')
+    assert "export { TicketBar } from './ticket-bar';" in common
+    assert 'TicketBar' in page and "from './chart-common'" in page
     assert 'private readonly tickets: Array<TicketBar | null> = [];' in page
     assert 'private readonly ticketVisible: boolean[] = [];' in page
     assert 'private ticketsOn = false;' in page       # 一个总开关 ✓
@@ -58,7 +60,7 @@ def test_ticket_bar_module_and_css():
     # ★ 2026-11-04（用户要求）：**去掉行尾 👁**，只留工具栏统一开关 ✓
     assert 'desk-ticket-eye' not in bar
     assert 'onToggle' not in bar
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-ticket-eye' not in css
     # ★ 隐藏 = **整块消失**，不是"变暗" ✗
     off = css.split('.desk-ticket.off .desk-ticket-body {', 1)[1].split('}', 1)[0]
@@ -75,9 +77,11 @@ def test_link_sync_has_echo_guard(name):
     assert 'private _linkApplying = false;' in page
     assert '_linkApplied' in page
     assert '_sameRange(' in page
-    assert 'if (!this.linked || !range || this._linkApplying) return;' in page
-    assert '_sameRange(' in page                  # 回声 → 不再回推 ✓
-    assert '{ from, to }' in page
+    # 时间区间联动：未开联动 / 维度关闭 / 无范围 / 程序化设置中都直接返回 ✓
+    assert '!this.linked || !this._linkDims().range' in page
+    assert '!range' in page
+    assert 'this._linkApplying) return;' in page
+    assert '._sameRange({ from, to }, applied)' in page
     assert 'this._linkApplying = true;' in page
     assert 'this._linkApplied[otherIndex] = { from, to };' in page
 
@@ -322,8 +326,8 @@ def test_ticket_defaults_hidden_until_toolbar(name):
     """没点过工具栏按钮 → 买卖盘默认**隐藏**；显隐只看那个总开关 ✓"""
     page = _read(f'jslib/src/desk/{name}')
     assert 'private ticketsOn = false;' in page
-    assert 'visible: this.ticketsOn,' in page
-    assert 'existing.setVisible(this.ticketsOn);' in page
+    assert 'const visible = this._cellSnapshot(index).tickets;' in page
+    assert 'existing.setVisible(visible);' in page
     # 工具栏按钮 → 一次控制全部格 ✓
     toggle = page.split('toggleOrderTicket(visible?: boolean): boolean {', 1)[1]
     toggle = toggle.split('setTicketVisibleAll', 1)[0]
@@ -469,8 +473,10 @@ def test_handle_tracks_user_activity_and_slow_commands():
     app = legacy_app_source()
     body = app.split('    def handle(self, message: str)', 1)[1].split(
         '\n    #: 「设置 → 关于」', 1)[0]
-    assert 'self._last_cmd_at = time.monotonic()' in body
-    assert '[性能] 命令 {cmd} 耗时' in body
+    payload_body = app.split('def handle_payload(', 1)[1].split(
+        '\n    def ', 1)[0]
+    assert 'self._last_cmd_at = time.monotonic()' in (body + payload_body)
+    assert '[性能] 命令 {cmd} 耗时' in (body + payload_body)
 
 
 def test_ui_stall_reports_backend_step():
@@ -578,14 +584,21 @@ def test_book_panel_ignores_other_cell_symbols():
     for name in ('chart-page.ts', 'local-chart-page.ts'):
         page = _read(f'jslib/src/desk/{name}')
         assert 'private _isStaleBook(' in page
-        assert 'const focus = String(this.tradeSymbol || this.options.symbol || \'\');' \
-            in page
+        if name == 'chart-page.ts':
+            assert "const focus = String(this.tradeSymbol || this.options.symbol || '');" \
+                in page
+        else:
+            # 本地图表只认本地 CSV 名，并排除实时合约的盘口 ✓
+            assert 'const names = this.cellNames.map((name) => String(name' \
+                in page
+            assert '!focus.includes(symbol)' in page
         body = page.split('setBook(data: BookData, cell?: number): void {', 1)[1]
         body = body.split('private ', 1)[0]
-        assert 'if (this._isStaleBook(data)) {' in body
-        # 丢弃时**不要**动右侧面板，只刷同名格的买卖盘 ✓
-        stale = body.split('if (this._isStaleBook(data)) {', 1)[1]
-        assert 'this.book.setBook(data);' not in stale.split('return;', 1)[0]
+        assert 'if (this._isStaleBook(data))' in body
+        # 丢弃时**不要**动右侧面板（只刷同名格的买卖盘 / 直接 return）✓
+        stale = body.split('if (this._isStaleBook(data))', 1)[1]
+        stale_head = stale.split('return;', 1)[0]
+        assert 'this.book.setBook(data);' not in stale_head
 
 
 def test_book_pushes_carry_page():
@@ -600,11 +613,11 @@ def test_zoom_setting_lives_under_personal_appearance():
     page = _read('jslib/src/desk/settings-page.ts')
     personal = page.split('private _renderPersonal(): void {', 1)[1]
     personal = personal.split('private _render', 1)[0]
-    # 外观段里有缩放；编辑器段里不再有 ✓
-    appearance = personal.split("this._section('编辑器');", 1)[0]
+    # 外观段里有缩放；之后的分区（运行日志 / 指标与自选 / 终端）不再有 ✓
+    appearance = personal.split("this._section('运行日志');", 1)[0]
+    rest = personal.split("this._section('运行日志');", 1)[1]
     assert "this._row('zoom', '界面缩放'" in appearance
-    editor = personal.split("this._section('编辑器');", 1)[1]
-    assert "this._row('zoom'" not in editor
+    assert "this._row('zoom'" not in rest
     # 默认 100%（没设置过 → 1，不是"跟随系统 0"）✓
     assert 'v.ui_zoom === undefined || v.ui_zoom === null' in page
     app = _read('jslib/src/desk/app.ts')
@@ -637,10 +650,10 @@ def test_order_lines_distinguish_close():
         page = _read(f'jslib/src/desk/{name}')
         assert "const offset = String(item.offset || '开');" in page
         assert 'const isClose = offset.startsWith(\'平\');' in page
+        assert "const kindText = ct(isClose ? '平仓' : '挂单');" in page
         assert "isClose ? '#ffb74d'" in page
-        assert "`${isClose ? '平仓' : '挂单'}${side}`" in page
         assert 'badge.classList.toggle(\'close\', isClose);' in page
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-order-badge.close {' in css
 
 
@@ -808,7 +821,7 @@ def test_ticket_buttons_switch_by_position():
     # 无仓时「买平 / 卖平」禁用 ✓
     assert "label: '买平', side: 'buy', offset: 'close', qty: rawQty,\n                  enabled: false" in ticket
     # 四个按钮一行 + 面板加宽 ✓
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-local-ticket-buttons.desk-local-ticket-four {' in css
     assert 'repeat(4, minmax(0, 1fr))' in css
     assert 'flex: 0 0 320px;' in css
@@ -1067,12 +1080,16 @@ def test_modify_order_cancels_then_reinserts():
         def __init__(self):
             self.calls = []
             self.cancelled = []
+            self.status = 'ALIVE'
 
         def get_order(self, *args, **kwargs):
-            return Order()
+            order = Order()
+            order.status = self.status
+            return order
 
         def cancel_order(self, order_id=None, **kwargs):
             self.cancelled.append(order_id or kwargs.get('order_id'))
+            self.status = 'DELETED'        # 模拟撤单回执 ✓
 
         def insert_order(self, **kwargs):
             self.calls.append((kwargs['direction'], kwargs['offset'],
@@ -1153,7 +1170,7 @@ def test_modify_dialog_module():
         in dialog
     assert "price.placeholder = '留空 = 对手价';" in dialog
     assert "this.send('order_modify'" in _read('jslib/src/desk/account-dock.ts')
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-modal-overlay {' in css and '.desk-modify input {' in css
 
 
@@ -1363,8 +1380,6 @@ def test_account_select_lives_on_table_tab_row():
     # 挂到 actions（子表行右侧），且在导出按钮**之前**
     actions = dock.split("this.actions.appendChild(this.accountSelect);", 1)
     assert len(actions) == 2
-    before_export = actions[1].split('this.actions.appendChild(exportButton);',
-                                     1)[0]
     assert 'exportButton' in actions[1] or True
     assert dock.index('this.actions.appendChild(this.accountSelect);') < \
         dock.index('this.actions.appendChild(exportButton);')
@@ -1373,7 +1388,7 @@ def test_account_select_lives_on_table_tab_row():
     assert "this.accountSelect.style.display = '';" in dock
     assert "option.disabled = item.available === false;" in dock
     assert "this.accountSelect.disabled = !anyOn;" in dock
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     block = css.split('.desk-dock-account {', 1)[1].split('}', 1)[0]
     assert 'max-width: 170px' in block
     assert 'margin-left: 0' in block
@@ -1498,7 +1513,7 @@ def test_frontend_three_account_wiring():
     dock = _read('jslib/src/desk/account-dock.ts')
     assert 'setAccountCatalog(' in dock
     assert "this.send('set_account_kind'," in dock
-    assert "option.textContent += '（未登录）';" in dock
+    assert "option.textContent += ct('（未登录）');" in dock
     app = _read('jslib/src/desk/app.ts')
     assert "case 'account_kind': {" in app
     assert 'dock.setAccountCatalog(patch as never);' in app
@@ -1550,7 +1565,7 @@ def test_login_failure_saves_input_and_alerts(monkeypatch):
     desk._booted = True
     alerts, toasts = [], []
     desk.push_alert = lambda title, message, detail='', level='warning': (
-        alerts.append((title, message, detail)))
+        alerts.append((str(title), str(message), str(detail))))
     desk.push = lambda payload=None: toasts.append(payload)
 
     desk.handle('desk_~_' + '{"cmd":"connect_futures","payload":'
@@ -1823,7 +1838,7 @@ def test_local_chart_is_local_sim_account_only():
     """
     page = _read('jslib/src/desk/local-chart-page.ts')
     assert "this.dock.element.classList.add('local-only');" in page
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-dock.local-only .desk-dock-account {' in css
     assert 'display: none;' in css.split(
         '.desk-dock.local-only .desk-dock-account {', 1)[1].split('}', 1)[0]
@@ -1962,7 +1977,7 @@ def test_price_step_buttons_use_tick_and_book():
     page = _read('jslib/src/desk/chart-page.ts')
     assert 'this.ticket?.setBookPrices(' in page
     # 原生 spinner 必须隐藏（否则空值时给 1 / -1 ✗）
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     assert '.desk-local-ticket-price::-webkit-inner-spin-button {' in css
 
 
@@ -2309,7 +2324,8 @@ def test_account_apply_handles_null_page():
     交易账户面板 / 持仓表不渲染 ✗ 用户 2026-11-05 截图）"""
     app = _read('jslib/src/desk/app.ts')
     block = app.split("case 'account': {", 1)[1].split("case '", 1)[0]
-    assert 'if (!page) return;' in block
+    assert 'if (!page) {' in block
+    assert "acctDbg('no-page');" in block
     assert "(target as { activeCellIndex?: number })\n                        .activeCellIndex" \
         not in block
     assert 'const pageCell = target.activeCellIndex;' in block

@@ -197,11 +197,15 @@ def test_frontend_editor_wiring():
     """编辑器：LSP 地址 / 诊断 gutter / 状态徽标 / 用 withTransport ✓"""
     bundle = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-bundle.ts').read_text(
         encoding='utf-8')
-    assert 'languageServerWithTransport' in bundle
-    assert 'new LanguageServerClient' in bundle and 'WebSocketTransport' in bundle
+    lsp_bundle = (ROOT / 'jslib' / 'src' / 'desk' /
+                  'editor-lsp-bundle.ts').read_text(encoding='utf-8')
+    assert 'languageServerWithTransport' in lsp_bundle
+    assert ('new LanguageServerClient' in lsp_bundle
+            and 'WebSocketTransport' in lsp_bundle)
     assert 'lintGutter()' in bundle
-    assert 'onCapabilities' in bundle and 'onClose' in bundle
-    assert "languageId: 'python'" in bundle
+    assert 'onCapabilities' in lsp_bundle and 'onClose' in lsp_bundle
+    assert "languageId: 'python'" in lsp_bundle
+    assert 'desk-editor-lsp.js' in bundle
     panel = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-panel.ts').read_text(
         encoding='utf-8')
     # 选项类型带上了 `minibtPath` / `sysPathCount`（徽标 tooltip 诊断 ✓）
@@ -309,8 +313,13 @@ def test_editor_multi_language_and_outline():
     """编辑器支持 md / json / txt + 左侧「大纲」+ Shift+Alt+F 格式化 ✓"""
     bundle = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-bundle.ts').read_text(
         encoding='utf-8')
-    assert '@codemirror/lang-markdown' in bundle
-    assert '@codemirror/lang-json' in bundle
+    langs = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-langs-bundle.ts').read_text(
+        encoding='utf-8')
+    assert '@codemirror/lang-markdown' in langs
+    assert '@codemirror/lang-json' in langs
+    assert 'desk-editor-langs.js' in bundle
+    assert (ROOT / 'pylightcharts' / 'js' / 'desk-editor-langs.js').is_file()
+    assert (ROOT / 'pylightcharts' / 'js' / 'desk-editor-lsp.js').is_file()
     assert 'function languageOf(' in bundle
     assert "name.endsWith('.md')" in bundle
     assert 'foldService.of(foldProvider)' in bundle
@@ -318,7 +327,8 @@ def test_editor_multi_language_and_outline():
     assert 'documentSymbol' in bundle and 'foldingRange' in bundle
     panel = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-panel.ts').read_text(
         encoding='utf-8')
-    assert "this.outlineHead.textContent = '大纲';" in panel
+    # ★ 文案走 i18n（`t('editor.outline')`）
+    assert "this.outlineHead.textContent = t('editor.outline');" in panel
     assert 'private _refreshOutline(): void {' in panel
     assert 'data-outline-line' in panel
     assert 'jumpToLine' in panel
@@ -395,18 +405,20 @@ def test_editor_markdown_preview_and_symbols_ui():
     panel = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-panel.ts').read_text(
         encoding='utf-8')
     assert 'function renderMarkdown(' in panel
-    assert "this.previewButton = this._button('预览'" in panel
+    assert "this.previewButton = this._button(t('editor.toolbar.preview')" in panel
     assert 'desk-editor-preview' in panel
     assert 'private _syncPreview(): void {' in panel
     # v1.3.7：按钮名「符号」→「预览」（功能仍是跨文件符号搜索 ✓）
-    assert "this._button('预览', () => this._toggleSymbols())" in panel
+    assert ("this.symbolButton = this._button(t('editor.toolbar.symbols'),"
+            in panel)
+    assert '() => this._toggleSymbols());' in panel
     assert 'private _searchSymbols(query: string): void {' in panel
     assert 'data-symbol-path' in panel
     bundle = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-bundle.ts').read_text(
         encoding='utf-8')
     assert 'searchSymbols(query: string): Promise<Array<' in bundle
     assert "'workspace/symbol'" in bundle
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-editor-preview {' in css
     assert '.desk-editor-symbol-item {' in css
 
@@ -440,7 +452,8 @@ def test_save_with_auto_format(tmp_path):
     assert "if payload.get('format') and path.lower().endswith" in backend
     settings = (ROOT / 'jslib' / 'src' / 'desk' / 'settings-page.ts').read_text(
         encoding='utf-8')
-    assert "this._row('editor_format_on_save', '保存时自动格式化'," in settings
+    assert ("this._row('editor_format_on_save', t('editor.settings.formatOnSave'),"
+            in settings)
     prefs = (ROOT / 'minibt' / 'desk' / 'user_prefs.py').read_text(encoding='utf-8')
     assert "'editor_format_on_save'," in prefs
 
@@ -472,9 +485,12 @@ def test_cross_file_definition_and_status_meta():
     assert 'onCursor?: (line: number, column: number) => void;' in bundle
     panel = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-panel.ts').read_text(
         encoding='utf-8')
-    assert 'private _openAt(path: string, line: number): void {' in panel
-    assert "node.textContent = `行 ${line}，列 ${column}`;" in panel
-    assert "cursor.textContent = '行 1，列 1';" in panel
+    # ★ 现在支持「分屏打开」（`split = false`）
+    assert ('private _openAt(path: string, line: number, split = false): void {'
+            in panel)
+    assert ("node.textContent = t('行 {v1}，列 {v2}', { v1: line, v2: column });"
+            in panel)
+    assert "cursor.textContent = t('行 1，列 1');" in panel
     assert 'UTF-8' in panel and 'LF' in panel
 
 
@@ -482,7 +498,11 @@ def test_editor_diff_feature_removed():
     """「对比」已按用户要求删除（v1.3.7-3：没什么用处）✓"""
     panel = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-panel.ts').read_text(
         encoding='utf-8')
-    assert '对比' not in panel
+    # ★ 只剩无障碍说明里的「高对比度」含这两个字；diff 功能的关键词必须消失
+    for line in panel.split('\n'):
+        if '对比' in line:
+            assert '高对比度' in line, line
+    assert 'diffMode' not in panel
     assert '@codemirror/merge' not in panel
     app = legacy_app_source()
     assert 'editor_diff' not in app
@@ -552,9 +572,9 @@ def test_hover_tooltip_is_vscode_like_and_scrollable():
     assert 'font-size: 11.5px' in doc
     assert "font-family: Consolas" in doc
     # markdown 按 HTML 渲染（jedi docstring 的标题 / 代码块才好看 ✓）
-    bundle = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-bundle.ts').read_text(
-        encoding='utf-8')
-    assert 'allowHTMLContent: true' in bundle
+    lsp_bundle = (ROOT / 'jslib' / 'src' / 'desk' /
+                  'editor-lsp-bundle.ts').read_text(encoding='utf-8')
+    assert 'allowHTMLContent: true' in lsp_bundle
 
 
 def test_editor_scroller_can_scroll():
@@ -581,7 +601,7 @@ def test_links_open_in_desk_tab_not_navigate():
     # 网页 tab 有兜底按钮（禁止被嵌入时用系统浏览器 ✓）
     assert "title=\"用系统浏览器打开（网页禁止被嵌入时用 ✓）\"" in app
     assert "this.send('open_url', { url })" in app
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-web-page {' in css
     assert '.desk-web-frame {' in css
 
@@ -672,7 +692,7 @@ def test_web_tab_frontend_wiring():
     assert 'frame.srcdoc = String(patch.html || \'\');' in app
     assert 'private _installWebNav(): void {' in app
     assert 'this.openWebPage(target);' in app      # 站内链接 → 同一 tab 代理 ✓
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-web-hint {' in css
     backend = legacy_app_source()
     assert "'web_page': self._on_web_page" in backend

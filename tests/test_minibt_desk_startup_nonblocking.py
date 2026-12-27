@@ -153,8 +153,8 @@ def test_background_pushes_followup_menu(monkeypatch):
 
 def test_frontend_boot_does_not_wait_for_personal_scripts():
     """源码护栏：`picker_items()` / 指标菜单里不能再出现同步 `scan()` ✓"""
-    app = open(os.path.join(ROOT, 'minibt', 'desk', 'app.py'),
-               encoding='utf-8').read()
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     picker = app.split('def picker_items(', 1)[1].split('\n    def ', 1)[0]
     assert "_pi.scan('indicator')" not in picker
     assert "_pi.scan('strategy')" not in picker
@@ -190,8 +190,8 @@ def test_background_menu_refresh_does_not_open_dropdown():
 
 def test_followups_pass_open_false():
     """两个补推入口（个人脚本 / 指标库）都要带 `open: False` ✓"""
-    app = open(os.path.join(ROOT, 'minibt', 'desk', 'app.py'),
-               encoding='utf-8').read()
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     personal = app.split('def _on_personal_scanned(', 1)[1].split(
         '\n    def ', 1)[0]
     assert "'open': False" in personal

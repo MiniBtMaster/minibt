@@ -12,7 +12,7 @@ JSLIB = ROOT / 'jslib' / 'src' / 'desk'
 CHART = (JSLIB / 'chart-page.ts').read_text(encoding='utf-8')
 LOCAL = (JSLIB / 'local-chart-page.ts').read_text(encoding='utf-8')
 SYMBOL = (JSLIB / 'symbol-info.ts').read_text(encoding='utf-8')
-CSS = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+CSS = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
 
 
 def test_badge_pinned_to_chart_corner():
@@ -29,7 +29,7 @@ def test_badge_pinned_to_chart_corner():
 def test_badge_respects_setting():
     assert '_taBadgeOff' in CHART
     # ★ 默认语义改过：没设过 = **关**（只有显式 true 才显示）✓
-    assert 'return values.ta_badge !== true;' in CHART
+    assert 'return this._cellSnapshot(0).taBadge !== true;' in CHART
     assert 'if (this._taBadgeOff()) return;' in CHART
 
 

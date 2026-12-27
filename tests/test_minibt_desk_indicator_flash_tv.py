@@ -143,7 +143,7 @@ def test_pending_snapshot_is_not_pushed(monkeypatch):
                'pending_keys': ['tv:G_Channels']}
     calls = []
 
-    def fake_payload(symbol, frame=None, errors=None, page=''):
+    def fake_payload(symbol, frame=None, errors=None, page='', **kwargs):
         calls.append(page)
         return dict(pending)
 
@@ -183,8 +183,10 @@ def test_refresh_indicators_source_guards():
     """源码守卫：这两处"不推 pending"的注释/分支不能被人删掉 ✓"""
     import pathlib as _path
 
-    text = (_path.Path(__file__).resolve().parents[1] / 'minibt' / 'desk'
-            / 'app.py').read_text(encoding='utf-8')
+    import sys
+    sys.path.insert(0, str(_path.Path(__file__).resolve().parent))
+    from desk_source import legacy_app_source
+    text = legacy_app_source()
     assert '不推这份快照' in text
     assert "if payload.get('pending'):" in text
     assert "if not (payload or {}).get('pending'):" in text

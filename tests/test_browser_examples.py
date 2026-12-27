@@ -109,7 +109,6 @@ def test_static_example_writes_one_self_contained_page(tmp_path):
 @pytest.mark.skipif(find_browser() is None, reason='no browser to render with')
 def test_static_example_page_renders(tmp_path):
     """Pixel check: the exported page must not be blank (or black)."""
-    import numpy as np
     from PIL import Image
 
     module = _load('static')

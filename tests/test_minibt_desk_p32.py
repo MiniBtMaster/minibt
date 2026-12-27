@@ -60,7 +60,8 @@ def test_indicator_refresh_only_when_bar_changes(tmp_path, monkeypatch):
     pushes = []
     monkeypatch.setattr(desk, 'push', lambda patch: pushes.append(patch))
     monkeypatch.setattr(desk, 'indicator_payload',
-                        lambda symbol, frame=None, page='': {'ok': 1})
+                        lambda symbol, frame=None, page='', frame_cycle=0,
+                        **kwargs: {'ok': 1})
 
     desk._refresh_indicators('SHFE.demo01', info, bars)
     assert len(pushes) == 1
@@ -136,4 +137,6 @@ def test_custom_indicator_discarded_when_selection_changes(tmp_path, monkeypatch
     info['_ind_sig'] = 'changed'
     time.sleep(0.6)
     desk.flush_outbox()
-    assert not [row for row in desk.sent if 'pta_sma' in str(row)]
+    assert not [row for row in desk.sent
+                if '"type":"indicator"' in str(row)
+                and 'pta_sma' in str(row)]

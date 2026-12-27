@@ -121,8 +121,9 @@ def test_ticket_has_buy_spread_sell_layout():
     for name in ('chart-page.ts', 'local-chart-page.ts'):
         page = _read(DESK_TS / name)
         assert 'setTicketBook' in page and 'setDecimals' in page
-        assert "'ticket_order'" in page
-    css = _read(DESK_TS / 'desk.css')
+        assert ("'ticket_order'" if name == 'chart-page.ts'
+                else "'local_order'") in page
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     for key in ('.desk-ticket-side.buy', '.desk-ticket-side.sell',
                 '.desk-ticket-side.flat', '.desk-ticket-spread'):
         assert key in css, key

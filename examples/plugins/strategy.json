@@ -1,0 +1,12 @@
+{
+  "id": "example.strategy.ma_cross",
+  "type": "strategy",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "entry": "example_plugin:Strategy",
+  "permissions": [],
+  "capabilities": {
+    "symbols": ["DCE.l2609"],
+    "cycle": 60
+  }
+}

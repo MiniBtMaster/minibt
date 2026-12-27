@@ -211,7 +211,7 @@ def test_home_source_rows_are_clickable():
     assert "loginRow.dataset.login === 'stocks'" in home
     assert "loginRow.dataset.login === 'crypto'" in home
     assert "this.options.onLogin(kind)" in home
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8')
+    css = (((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8')) + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     row = css.split('.desk-home-source-row {', 1)[1].split('}', 1)[0]
     assert 'cursor: pointer' in row
 

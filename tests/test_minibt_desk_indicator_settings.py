@@ -144,6 +144,8 @@ def test_indicator_settings_passed_the_cell_index():
 
 # ---------------------------------------------------------------- 构建产物
 def test_built_bundle_contains_new_labels():
-    js = _read('pylightcharts/js/desk.js')
+    js = '\n'.join(
+        p.read_text(encoding='utf-8', errors='ignore')
+        for p in (ROOT / 'pylightcharts' / 'js').glob('desk*.js'))
     assert '主副图' in js
     assert 'overlayLocked' in js

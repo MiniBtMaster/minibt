@@ -163,12 +163,13 @@ def test_indicators_compute_reports_errors(monkeypatch):
     """`indicators.compute(..., errors=)` 要把失败的 key 填进去 ✓"""
     from minibt.desk import indicators as ind
 
-    def boom(key, frame, close, stamps, params):
+    def boom(key, frame, close, stamps, params, **kwargs):
         raise ValueError(f'{key} boom')
 
     monkeypatch.setattr(ind, '_build', boom)
     frame = pytest.importorskip('pandas').DataFrame({
-        'datetime': [1, 2], 'open': [1.0, 2.0], 'high': [1.0, 2.0],
+        'datetime': [1_700_000_000 * 10 ** 9, 1_700_000_060 * 10 ** 9],
+        'open': [1.0, 2.0], 'high': [1.0, 2.0],
         'low': [1.0, 2.0], 'close': [1.0, 2.0], 'volume': [1.0, 1.0],
     })
     errors = {}

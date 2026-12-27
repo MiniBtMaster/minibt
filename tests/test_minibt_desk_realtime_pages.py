@@ -309,6 +309,19 @@ def test_frontend_rename_sets_page_id_first():
     assert set_id < set_symbol, '必须先设 pageId 再 setSymbol'
 
 
+def test_frontend_rename_reports_new_scope():
+    """换合约后必须重新上报 ui_state，否则 WS scope 仍停在旧合约 → 新 K 线全被过滤 ✓"""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    source = (root / 'jslib' / 'src' / 'desk' / 'app.ts').read_text(
+        encoding='utf-8')
+    at = source.index('private _renameChart(')
+    body = source[at:at + 5000]
+    assert 'this._sendUiState();' in body
+    assert "this.send('focus_chart', { symbol: newSymbol, page: newId });" in body
+
+
 def test_frontend_kline_routes_by_cell_index():
     """没带 `cell` 的 K 线补丁要按「该合约在这页布局里的格号」落位 ✓
 
@@ -322,7 +335,7 @@ def test_frontend_kline_routes_by_cell_index():
     source = (root / 'jslib' / 'src' / 'desk' / 'app.ts').read_text(
         encoding='utf-8')
     at = source.index("case 'kline': {")
-    body = source[at:at + 1600]
+    body = source[at:at + 2400]
     assert 'page.cellIndexOf(symbol)' in body
     assert 'page.cellCount > 1' in body and 'continue;' in body
     assert 'page.setCellBars(cell' in body

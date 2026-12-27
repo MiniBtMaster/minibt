@@ -117,9 +117,10 @@ def test_sanitize_attachments_rules():
     kinds = [(item['name'], item['kind']) for item in items]
     assert kinds == [('a.png', 'image'), ('b.py', 'text')]   # zip 被跳过 ✓
     assert items[1]['text'] == 'print(1)'
-    # 上限：最多 4 个
-    many = A.sanitize_attachments([{'name': f'{i}.txt', 'mime': 'text/plain',
-                                    'text': 'x'} for i in range(9)])
+    # 上限：最多 MAX_ATTACHMENTS 个（12 个）
+    many = A.sanitize_attachments([
+        {'name': f'{i}.txt', 'mime': 'text/plain', 'text': 'x'}
+        for i in range(A.MAX_ATTACHMENTS + 5)])
     assert len(many) == A.MAX_ATTACHMENTS
 
 
@@ -194,7 +195,7 @@ def test_frontend_attachment_ui():
                   "attachButton.textContent = '📎';",
                   'attachments,'):
         assert token in flo, token
-    css = _read('jslib', 'src', 'desk', 'desk.css')
+    css = (_read('jslib', 'src', 'desk', 'desk.css') + _read('jslib', 'src', 'desk', 'desk-pages.css'))
     for token in ('.desk-pi-attach-bar', '.desk-pi-attach-item',
                   '.desk-pi-float-attach', '.desk-pi-attach-list'):
         assert token in css, token
@@ -208,7 +209,7 @@ def test_float_attach_sits_beside_model_button():
     assert 'foot.append(this.attachButton, this.modelButton, version);' in code
     # 输入行不再塞 📎（也修过「漏 append → 按钮根本不在 DOM」）
     assert 'composerRow.append(this.input, this.sendButton);' in code
-    css = _read('jslib', 'src', 'desk', 'desk.css')
+    css = (_read('jslib', 'src', 'desk', 'desk.css') + _read('jslib', 'src', 'desk', 'desk-pages.css'))
     attach = css.split('.desk-pi-float-attach {', 1)[1].split('}', 1)[0]
     assert 'height: 22px' in attach          # 和模型按钮同高 ✓
     assert 'width: 22px' in attach and 'min-width: 22px' in attach

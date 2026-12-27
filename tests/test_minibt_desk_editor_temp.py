@@ -12,7 +12,7 @@
 """
 from __future__ import annotations
 
-from desk_source import legacy_app_source
+from desk_source import legacy_app_source, legacy_editor_source
 
 import pathlib
 
@@ -85,7 +85,8 @@ def test_editor_file_patch_carries_temp_flag():
 def test_editor_save_button_label_and_save_as():
     panel = _read('jslib', 'src', 'desk', 'editor-panel.ts')
     # 临时 → 「另存」；普通 → 「保存」 ✓
-    assert "const label = tab.temp ? '另存' : '保存';" in panel
+    assert "const label = tab.temp ? t('editor.toolbar.saveAs')" in panel
+    assert ": t('editor.toolbar.save');" in panel
     # 保存：临时文件走另存（弹路径）✓
     at = panel.index('private _save(): void')
     body = panel[at:at + 500]
@@ -109,7 +110,7 @@ def test_saved_patch_moves_temp_tab_to_real_path():
     assert 'adoptPath?:' in app
     backend = legacy_app_source()
     at2 = backend.index("def _on_editor_save")
-    body = backend[at2:at2 + 2200]
+    body = backend[at2:at2 + 6000]
     assert "'from': str(payload.get('from') or '')" in body
 
 
@@ -128,7 +129,7 @@ def test_wechat_topbar_is_icon_button():
     assert 'wechat.title' in app            # tooltip 保留 ✓
     icons = _read('jslib', 'src', 'desk', 'icons.ts')
     assert 'export const ICON_WECHAT' in icons
-    css = _read('jslib', 'src', 'desk', 'desk.css')
+    css = (_read('jslib', 'src', 'desk', 'desk.css') + _read('jslib', 'src', 'desk', 'desk-pages.css'))
     assert '.desk-wechat-btn svg' in css
 
 
@@ -155,7 +156,7 @@ def test_fs_list_routing_and_css():
     app = _read('jslib', 'src', 'desk', 'app.ts')
     assert "case 'fs_list':" in app
     assert 'setSaveList' in app
-    css = _read('jslib', 'src', 'desk', 'desk.css')
+    css = (_read('jslib', 'src', 'desk', 'desk.css') + _read('jslib', 'src', 'desk', 'desk-pages.css'))
     for token in ('.desk-save-list', '.desk-save-row', '.desk-save-name'):
         assert token in css, token
 
@@ -168,7 +169,7 @@ def test_local_search_defaults_to_csv_tab():
     """
     page = _read('jslib', 'src', 'desk', 'local-chart-page.ts')
     at = page.index('openLocalDataSearch(): void')
-    body = page[at:at + 5200]
+    body = page[at:at + 10000]
     # 打开时把通达信分页清掉 + 显式选回「本地 CSV」✓
     assert "this.localTdxPeriod = '';" in body
     assert "this.symbolSearch.setMarket('');" in body
@@ -209,7 +210,7 @@ def test_tv_page_passes_lsp_to_editor():
     """★ 指标 / 策略页也要把 LSP 传给编辑器（否则永远「LSP 未启用」✗）"""
     app = _read('jslib', 'src', 'desk', 'app.ts')
     at = app.index('openTvIndicator(key: string')
-    block = app[at:at + 1400]
+    block = app[at:at + 3000]        # 函数变长了（tvKey / 默认数据集注释）✓
     assert 'lsp: () => this.lspInfo || undefined,' in block
     # 本地图表 / 实时图表也要有（回归：不能被删）
     assert app.count('lsp: () => this.lspInfo || undefined,') >= 2

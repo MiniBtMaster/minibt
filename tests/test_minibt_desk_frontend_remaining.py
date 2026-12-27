@@ -1,7 +1,7 @@
 """前端剩余项：优化表筛选/排序、嵌套参数写回、Web tab 安全、二级报价按钮。"""
 from __future__ import annotations
 
-from desk_source import legacy_app_source
+from desk_source import legacy_app_source, legacy_settings_source
 
 from pathlib import Path
 
@@ -10,6 +10,8 @@ DESK = ROOT / 'jslib' / 'src' / 'desk'
 
 
 def _read(name):
+    if name == 'settings-page.ts':
+        return legacy_settings_source()
     return (DESK / name).read_text(encoding='utf-8')
 
 
@@ -19,7 +21,7 @@ def test_optimization_table_has_filter_and_sort():
     assert 'data-opt-sort' in page
     assert 'private _renderOptimization()' in page
     assert 'this.optSortDir *= -1' in page
-    css = _read('desk.css')
+    css = (_read('desk.css') + _read('desk-pages.css'))
     assert '.desk-strategy-opt-filter' in css
     assert '.desk-strategy-table th.sortable' in css
 
@@ -81,7 +83,7 @@ def test_topbar_has_search_and_log():
     page = _read('app.ts')
     assert "title = '全局搜索（打开报价页并聚焦搜索框）'" in page
     assert "title = '打开运行日志'" in page
-    assert 'this.quotePage?.focusSearch()' in page
+    assert 'page.focusSearch()' in page
     assert 'this.openLog()' in page
 
 
@@ -218,8 +220,7 @@ def test_realtime_table_follows_last_bar():
 
 
 def test_indicator_interval_settings_ui():
-    page = (ROOT / 'jslib' / 'src' / 'desk' / 'settings-page.ts').read_text(
-        encoding='utf-8')
+    page = legacy_settings_source()
     for text in ('指标/策略图表更新频率', 'VP / 表格只在新 K 线更新',
                  'K 线推送'):
         assert text in page

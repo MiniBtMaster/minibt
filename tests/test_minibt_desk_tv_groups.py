@@ -272,7 +272,7 @@ def test_star_button_only_on_tv_chart_pages():
     # 用户指标 / 策略打开时都自动加载到图表（策略走预览模式 ✓）
     assert "preview: kind === 'strategy'," in ts
     assert "'editor_add_indicator'," in ts
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     assert '.desk-tool-star' in css
     # 卡片大小保持原样（最大化时 8 列 × 3 行 = 24 ✓）
     assert 'minmax(280px, 300px)' in css
@@ -506,7 +506,7 @@ def test_tab_label_and_no_duplicate_open():
     assert 'this.activate(openId);' in ts
     # 右键菜单第一项：打开指标 / 打开策略 ✓
     page = _read(DESK_TS / 'tv-page.ts')
-    assert "cardKind === 'strategy' ? '打开策略' : '打开指标'" in page
+    assert "cardKind === 'strategy' ? tvT('打开策略') : tvT('打开指标')" in page
 
 
 def test_ensure_directories_fixes_wrong_kind(tv, tmp_path, monkeypatch):
@@ -587,7 +587,7 @@ def test_backend_commands_and_frontend_entries():
     assert "const GROUP_ADD = '__add__';" in page
     # TradingView 也要出现在下拉框里（系统默认分组，不能删 ✓）
     assert 'groups.filter((group) => group.key)' not in page
-    assert "group.user ? '' : ' · 默认'" in page
+    assert "group.user ? '' : ` · ${tvT('默认')}`" in page
     menu = page.split('private _removeGroupMenu', 1)[1][:400]
     assert 'group.user' in menu                # 删除菜单只列用户分组 ✓
     assert "const GROUP_REMOVE = '__remove__';" in page
@@ -612,7 +612,7 @@ def test_backend_commands_and_frontend_entries():
     # 用户文件：打开原文件 / 按文件加指标 ✓
     assert "this.send('tv_script', { page: id, path: key.slice('file:'.length) });" in ts
     assert "this.send('editor_add_indicator', {" in ts
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     assert '.desk-tv-card-img.is-file' in css
 
 

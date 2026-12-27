@@ -299,8 +299,8 @@ def test_frontend_local_apply_layout_does_not_sync_cells():
     """后端推的布局（自动布局 / 应用布局）不要把前端的旧格子报回去 ✗"""
     page = (pathlib.Path(__file__).parents[1] / 'jslib' / 'src' / 'desk'
             / 'local-chart-page.ts').read_text(encoding='utf-8')
-    assert 'setLayoutSpec(spec: DeskLayoutSpec, sync = true): void {' in page
-    assert 'if (!same) this.setLayoutSpec(spec, false);' in page
+    assert 'setLayoutSpec(spec: DeskLayoutSpec, sync = true,' in page
+    assert 'this.setLayoutSpec(spec, false);' in page
     assert 'if (sync) {' in page
 
 

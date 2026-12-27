@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>minibt desk editor e2e</title>
+  <base href="../../pylightcharts/js/">
+  <link rel="stylesheet" href="./desk.css">
+  <style>
+    html, body { margin: 0; padding: 0; background: #111; color: #ddd; }
+    #host { width: 1100px; height: 620px; display: flex; }
+    #result { display: block; padding: 8px; white-space: pre-wrap; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div id="host"></div>
+  <pre id="result">RESULT_ERROR:PENDING</pre>
+  <script>
+    window.__e2eLog = [];
+    window.addEventListener('error', (e) => {
+      window.__e2eLog.push('UNCAUGHT:' + (e.message || 'error'));
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      window.__e2eLog.push('REJECT:' + String(e.reason));
+    });
+  </script>
+  <script src="./desk-editor.js?v=e2e"></script>
+  <script src="./desk-editor-panel.js?v=e2e"></script>
+  <script>
+  (function () {
+    const log = window.__e2eLog;
+    const out = document.getElementById('result');
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const fileUri = (path) => 'file:///' + String(path).replace(/\\/g, '/');
+    const demoPath = 'C:/e2e/demo.py';
+    const otherPath = 'C:/e2e/other.py';
+    const rootPath = 'C:/e2e';
+    let docText = 'import os\nx = 1\nfoo(a, b)\n';
+    let mockSaveCount = 0;
+    let mockOtherApplied = false;
+
+    // ---- Mock LSP bridge（不依赖真实 WebSocket；验证前端完整交互）----
+    window.DeskEditorLsp = {
+      createClient: () => ({ mock: true }),
+      extensions: () => [],
+      request: async (_client, method, params) => {
+        if (method === 'textDocument/signatureHelp') {
+          return {
+            signatures: [{
+              label: 'foo(a, b)',
+              parameters: [{ label: 'a' }, { label: 'b' }],
+              documentation: { kind: 'markdown', value: 'foo docs' },
+            }],
+            activeSignature: 0,
+            activeParameter: 0,
+          };
+        }
+        if (method === 'textDocument/codeAction') {
+          const text = window.__e2eHandle
+            ? window.__e2eHandle.getValue() : '';
+          const index = text.indexOf('x = 1');
+          if (index < 0) return [];
+          const before = text.slice(0, index);
+          const line = before.split('\n').length - 1;
+          const character = index - (before.lastIndexOf('\n') + 1) + 4;
+          return [{
+            title: 'Replace x with 9',
+            kind: 'quickfix',
+            edit: { changes: { [fileUri(demoPath)]: [{
+              range: { start: { line, character },
+                       end: { line, character: character + 1 } },
+              newText: '9',
+            }] } },
+          }];
+        }
+        if (method === 'textDocument/rename') {
+          const newName = String((params || {}).newName || 'renamed');
+          return {
+            changes: {
+              [fileUri(demoPath)]: [(() => {
+                const text = window.__e2eHandle
+                  ? window.__e2eHandle.getValue() : '';
+                const index = text.indexOf('x = ');
+                if (index < 0) return {
+                  range: { start: { line: 0, character: 0 },
+                           end: { line: 0, character: 0 } },
+                  newText: newName,
+                };
+                const before = text.slice(0, index);
+                const line = before.split('\n').length - 1;
+                const column = index - (before.lastIndexOf('\n') + 1);
+                return {
+                  range: { start: { line, character: column },
+                           end: { line, character: column + 1 } },
+                  newText: newName,
+                };
+              })()],
+              [fileUri(otherPath)]: [{
+                range: { start: { line: 0, character: 4 },
+                         end: { line: 0, character: 7 } },
+                newText: newName,
+              }],
+            },
+            preview: {
+              [fileUri(demoPath)]: { '1': 'x = 1' },
+              [fileUri(otherPath)]: { '0': 'y = foo' },
+            },
+            fingerprints: {
+              [fileUri(demoPath)]: { sha256: 'cur' },
+              [fileUri(otherPath)]: { sha256: 'other' },
+            },
+          };
+        }
+        return null;
+      },
+      formatDocument: () => {},
+    };
+
+    // ---- 包一层 mount：暴露 handle 并注入模拟诊断（问题面板用）----
+    const originalMount = window.DeskCodeEditor.mount;
+    window.DeskCodeEditor.mount = function (spec) {
+      const handle = originalMount(spec);
+      handle.getDiagnostics = () => [{
+        line: 0, column: 0, severity: 'warning',
+        message: '`os` imported but unused (F401)',
+      }];
+      window.__e2eHandle = handle;
+      return handle;
+    };
+
+    const Panel = window.DeskEditorPanelBundle.EditorPanel;
+    const commands = [];
+    function makePanel() {
+      const panel = new Panel({
+        theme: 'dark',
+        variant: 'desk',
+        lsp: () => ({ url: 'ws://mock', root: rootPath }),
+        onCommand: (cmd, payload) => {
+          commands.push({ cmd, payload });
+          if (cmd === 'editor_save') {
+            mockSaveCount += 1;
+            panel.markSaved(payload.path, payload.text);
+            panel.setCheck(payload.path, {
+              ok: true, line: 0, col: 0, defines: [],
+            });
+            panel.setFormatted(payload.path, payload.text, 'save');
+          } else if (cmd === 'editor_apply_edits') {
+            const files = (payload && payload.files) || [];
+            const results = files.map((file) => ({
+              path: file.path, ok: true, changed: 1,
+              text: file.path === otherPath ? 'y = new_name\n' : docText,
+              error: '',
+            }));
+            if (files.some((file) => file.path === otherPath)) {
+              mockOtherApplied = true;
+            }
+            setTimeout(() => panel.setEditsApplied({ results }), 0);
+          } else if (cmd === 'explorer_list') {
+            panel.setExplorer({
+              ok: true, root: rootPath, path: rootPath,
+              items: [{
+                name: 'demo.py', path: demoPath,
+                dir: false, py: true, text: true,
+              }],
+            });
+          }
+          return undefined;
+        },
+        onToast: () => {},
+      });
+      panel.element.style.width = '1100px';
+      panel.element.style.height = '620px';
+      document.getElementById('host').appendChild(panel.element);
+      panel.show();
+      return panel;
+    }
+
+    async function main() {
+      // 1) 中文界面：打开文件 → 输入
+      const panel = makePanel();
+      panel.setFile({
+        ok: true, path: demoPath, name: 'demo.py', kind: 'file',
+        text: docText, mtime: 1,
+      });
+      for (let i = 0; i < 50 && !document.querySelector('.cm-content'); i += 1) {
+        await wait(50);
+      }
+      log.push('mount:' + !!document.querySelector('.cm-content'));
+      const toolbarText = () => (document.querySelector('.desk-editor-toolbar')?.textContent || '');
+      log.push('zh.save:' + toolbarText().includes('保存'));
+
+      const handle = window.__e2eHandle;
+      // 2) 签名帮助（多签名 / 参数高亮）
+      handle.insert('\nfoo(');
+      await wait(450);
+      const tip = document.querySelector('.cm-signature-tooltip');
+      log.push('sig.tip:' + !!tip);
+      log.push('sig.label:' + (tip ? (tip.querySelector('.cm-signature-label')?.textContent || '') : ''));
+      log.push('sig.paramActive:' + !!(tip && tip.querySelector('.cm-signature-param.active')));
+      log.push('sig.params:' + (tip ? tip.querySelectorAll('.cm-signature-param').length : 0));
+
+      // 3) 保存（工具栏按钮 → editor_save 命令）
+      const buttons = Array.from(document.querySelectorAll('.desk-editor-toolbar button'));
+      const saveBtn = buttons.find((b) => (b.textContent || '').includes('保存'));
+      log.push('save.btn:' + !!saveBtn);
+      if (saveBtn) saveBtn.click();
+      await wait(80);
+      log.push('save.cmd:' + (mockSaveCount > 0));
+
+      // 4) 问题面板 → 快速修复
+      const problemBtn = document.querySelector('.desk-editor-problems');
+      log.push('problems.btn:' + !!problemBtn);
+      if (problemBtn) problemBtn.click();
+      await wait(80);
+      const menuItems = Array.from(document.querySelectorAll('.desk-menu-item'))
+        .map((node) => (node.textContent || '').trim());
+      log.push('problems.menu:' + (menuItems.length >= 3));
+      log.push('problems.hasFix:' + menuItems.some((t) => t.includes('快速修复')));
+      const fixEntry = Array.from(document.querySelectorAll('.desk-menu-item'))
+        .find((node) => (node.textContent || '').includes('快速修复'));
+      if (fixEntry) fixEntry.click();
+      await wait(120);
+      const qf = document.querySelector('.cm-quickfix-menu');
+      log.push('quickfix.menu:' + !!qf);
+      const qfItem = qf && qf.querySelector('.cm-quickfix-item');
+      if (qfItem) qfItem.click();
+      await wait(120);
+      log.push('quickfix.applied:' + handle.getValue().includes('x = 9'));
+      docText = handle.getValue();
+
+      // 5) 重命名预览 → 确认 → 应用（当前缓冲区 + 其它文件走磁盘命令）
+      window.prompt = () => 'new_name';
+      panel.element.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'F2', bubbles: true, cancelable: true,
+      }));
+      await wait(150);
+      const overlay = document.querySelector('.desk-rename-preview');
+      log.push('rename.preview:' + !!overlay);
+      log.push('rename.snippets:' + (overlay
+        ? overlay.querySelectorAll('.desk-rename-preview-snippet').length : 0));
+      const applyBtn = overlay && overlay.querySelector('.desk-rename-apply');
+      if (applyBtn) applyBtn.click();
+      await wait(180);
+      log.push('rename.currentApplied:' + handle.getValue().includes('new_name'));
+      log.push('rename.otherCommand:' + mockOtherApplied);
+      const statusText = (document.querySelector('.desk-editor-status')?.textContent || '');
+      log.push('rename.status:' + (statusText.includes('批量编辑结果') || statusText.includes('已应用')));
+
+      // 6) Vim 模式：懒加载 chunk + 切回 Default
+      panel.setKeymapPreset('vim');
+      await wait(600);
+      log.push('vim.loaded:' + !!window.DeskEditorVim);
+      panel.setKeymapPreset('default');
+      await wait(80);
+      log.push('vim.backDefault:' + !!window.DeskEditorVim);
+
+      // 7) 英文界面：新建面板检查关键按钮英文
+      window.__deskI18nState = { lang: 'en' };
+      document.documentElement.lang = 'en';
+      const panel2 = makePanel();
+      await wait(120);
+      const enToolbar = Array.from(document.querySelectorAll('.desk-editor-toolbar'))
+        .map((node) => node.textContent || '').join(' ');
+      log.push('en.save:' + enToolbar.includes('Save'));
+      log.push('en.problems:' + enToolbar.includes('Problems'));
+      log.push('en.vscode:' + enToolbar.includes('VS Code'));
+      panel2.destroy?.();
+      panel.destroy?.();
+
+      const failed = log.some((line) =>
+        String(line).startsWith('UNCAUGHT:') || String(line).startsWith('REJECT:')
+        || /:(false|0)$/.test(String(line)) && !String(line).startsWith('sig.params:'));
+      const expectedFailCheck = failed || !log.includes('sig.tip:true')
+        || !log.includes('quickfix.applied:true')
+        || !log.includes('rename.preview:true')
+        || !log.includes('rename.currentApplied:true')
+        || !log.includes('vim.loaded:true')
+        || !log.includes('en.save:true');
+      out.textContent = (expectedFailCheck ? 'RESULT_ERROR:' : 'RESULT_OK:')
+        + log.join('|');
+    }
+    main().catch((error) => {
+      out.textContent = 'RESULT_ERROR:' + String(error && error.stack || error);
+    });
+  })();
+  </script>
+</body>
+</html>

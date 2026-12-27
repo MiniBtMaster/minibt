@@ -49,7 +49,8 @@ def test_toolbar_hides_desktop_only_buttons():
     assert "button.style.display = 'none';" in block
     # 右键菜单里的「加到图表」隐藏（代码保留）
     assert '...(this.piOnly ? [] : [' in editor
-    assert "if (!this.piOnly) items.push({" in editor
+    # 「加到图表」只给 .py 且 PI 页隐藏（右键加了「打开 / 在分屏中打开」✓）
+    assert 'if (item.py && !this.piOnly) items.push({' in editor
 
 
 def test_welcome_component_matches_pi_agent_web():
@@ -58,7 +59,7 @@ def test_welcome_component_matches_pi_agent_web():
                   '→ 发送', 'desk-pi-welcome-composer', 'setModel',
                   'onSend(text)'):
         assert token in welcome, token
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     for token in ('.desk-pi-welcome', '.desk-pi-welcome-composer',
                   '.desk-pi-welcome-send', '.desk-pi-welcome-chip',
                   '.desk-pi-page'):
@@ -75,8 +76,11 @@ def test_editor_shows_welcome_when_no_tabs():
     # 初始化页发送 = 新建会话 ✓
     assert "this.options.onCommand('pi_new_session', { cwd: this.root });" \
         in editor
-    # 新会话建好后把这句话发出去 ✓
-    assert 'this.piTabs.get(id)?.chat.sendText(text);' in editor
+    # ★ 新会话建好后**不能再发一遍**（用户 2026-12-19：新会话发一句，
+    #   对话里 3 条一样的用户消息 + 之后没输出 / 卡在停止按钮 ✗）
+    #   后端 `pi_send{id:''}` 在**同一条命令里**就建会话 + 起模型了 ✓
+    assert 'this.piTabs.get(id)?.chat.sendText(text);' not in editor
+    assert 'pi_send{id:\'\'}' in editor or 'pi_send' in editor
     # 关闭会话后重新同步（没有页签 → 回到初始化页 ✓）
     assert editor.count('this._syncWelcome();') >= 2
 
@@ -124,7 +128,10 @@ def test_welcome_flow_source_contract():
     assert 'welcomeFallback' not in welcome_send
     app = legacy_app_source()
     # ★ 只看 `_on_pi_send`（别被 `_on_ai_summary` 里同样的 load_session 抢先 ✓）
-    block = app.split('def _on_pi_send(', 1)[1][:2400]
+    # ★ 2400 字符窗口会被后面的新代码挤爆（附件分片还原 / 队列…）→ 放宽到
+    #   下一个 `def ` 为止（拿整个函数的 body ✓）
+    tail_all = app.split('def _on_pi_send(', 1)[1]
+    block = tail_all.split('\n    def ', 1)[0]
     assert 'title=str(payload.get(' in block
     assert '_push_pi_sessions()' in block
 

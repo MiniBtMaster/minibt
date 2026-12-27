@@ -196,7 +196,9 @@ def test_p2_assets_built():
 
     repo = pathlib.Path(__file__).resolve().parents[1]
     js_dir = repo / 'pylightcharts' / 'js'
-    script = (js_dir / 'desk.js').read_text(encoding='utf-8', errors='ignore')
+    script = ''.join((js_dir / name).read_text(encoding='utf-8', errors='ignore')
+                     for name in ('desk.js', 'desk-chart-core.js',
+                                  'desk-chart.js', 'desk-local-chart.js'))
     css = (js_dir / 'desk.css').read_text(encoding='utf-8')
     assert 'desk-book' in script and 'desk-book' in css
     assert 'desk-chart-body' in script and 'desk-chart-body' in css

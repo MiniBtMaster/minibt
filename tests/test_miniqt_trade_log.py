@@ -10,6 +10,18 @@ bug：``_logged_trade_ids`` / ``_logged_order_ids`` / ``_log_primed`` 原来**�
 
 修法：① ``__init__`` 里就初始化这组字段；② ``_ensure_log_state()`` 兜底补齐。
 """
+
+# ★ miniqt 整包已移除（看盘窗口改为 minibt.desk 的 TS/DOM 实现）→ 本文件测的
+#   源码不在仓库里了，整文件 skip（用例内容保留，别再报红）✓
+import importlib.util as _miniqt_probe
+
+if not (__import__('pathlib').Path(__file__).resolve().parents[1] / 'miniqt').is_dir():                    # pragma: no cover
+    import pytest as _miniqt_pytest
+
+    _miniqt_pytest.skip('miniqt 已移除：被测源码不在仓库里',
+                        allow_module_level=True)
+
+
 import re
 from pathlib import Path
 

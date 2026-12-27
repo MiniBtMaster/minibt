@@ -35,7 +35,8 @@ def test_pack_of_mapping():
 
 def test_available_all_present(monkeypatch):
     monkeypatch.setattr(packs, '_has', lambda module: True)
-    assert packs.available() == {'core': True, 'stats': True, 'rl': True}
+    assert packs.available() == {'core': True, 'stats': True,
+                                 'rl': True, 'terminal': True}
     assert packs.missing_packs() == []
 
 
@@ -89,7 +90,7 @@ def test_status_shape(monkeypatch):
     monkeypatch.setattr(packs, '_has', lambda module: True)
     data = packs.status()
     assert set(data) == {'available', 'missing', 'packs'}
-    assert set(data['packs']) == {'core', 'stats', 'rl'}
+    assert set(data['packs']) == {'core', 'stats', 'rl', 'terminal'}
     assert data['packs']['stats']['downloadMB'] == 110
     assert 'quantstats' in packs.PACKS['stats'].modules
 

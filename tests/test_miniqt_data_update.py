@@ -5,7 +5,19 @@
 的 ``contracts_refreshed_on`` = 当天日期）；这里只测设置页触发的**手动强制**
 刷新链路，不碰真实天勤。
 """
+
 from __future__ import annotations
+
+# ★ miniqt 整包已移除（看盘窗口改为 minibt.desk 的 TS/DOM 实现）→ 本文件测的
+#   源码不在仓库里了，整文件 skip（用例内容保留，别再报红）✓
+import importlib.util as _miniqt_probe
+
+if not (__import__('pathlib').Path(__file__).resolve().parents[1] / 'miniqt').is_dir():                    # pragma: no cover
+    import pytest as _miniqt_pytest
+
+    _miniqt_pytest.skip('miniqt 已移除：被测源码不在仓库里',
+                        allow_module_level=True)
+
 
 import os
 import types

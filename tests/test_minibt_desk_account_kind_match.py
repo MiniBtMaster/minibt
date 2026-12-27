@@ -18,10 +18,9 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ACCOUNTS = (ROOT / 'minibt' / 'desk' / 'accounts.py').read_text(encoding='utf-8')
-APP = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
-# 账户域已拆到 commands_account.py → 源码断言两处一起看 ✓
-APP += (ROOT / 'minibt' / 'desk' / 'commands_account.py').read_text(
-    encoding='utf-8')
+from desk_source import legacy_app_source
+# 兼容源码视图：app.py + 全部命令域 ✓
+APP = legacy_app_source()
 
 
 def test_instance_for_never_returns_wrong_kind():
@@ -211,6 +210,155 @@ def test_switch_verifies_target_account_exists():
     assert 'view_check.instance_for(key, symbol)' in body
     assert 'self._restore_account_kind(page)' in body
     assert '没有「' in body
+
+
+def test_real_tqsdk_account_internal_fields():
+    """真实天勤 `TqAccount` 只有 `_broker_id` / `_account_id`（公开字段不存在）✓
+
+    用户实测 2026-12-23：切到实盘后下单提示仍叫「天勤模拟」、不弹实盘确认，
+    因为 `broker_id` 是空串 → `account_is_real()` 把实盘当成了模拟。
+    """
+    import sys
+    import types
+    ROOT = pathlib.Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(ROOT))
+    from minibt.desk import accounts
+    from minibt.desk.trading import Trading
+
+    class TqAccount:
+        _broker_id = 'N南华期货'
+        _account_id = '123456'
+
+    class TqKq:
+        _broker_id = '快期模拟'
+        _account_id = ''
+
+    real = TqAccount()
+    sim = TqKq()
+    assert accounts.account_parts(real) == ('N南华期货', '123456')
+    assert accounts.account_parts(sim) == ('', '')
+    assert accounts.account_is_real(real) is True
+    assert accounts.account_is_real(sim) is False
+    assert accounts.AccountView.identity_of(real) == 'real:N南华期货:123456'
+    assert accounts.AccountView.identity_of(sim) == 'sim'
+
+    class Api:
+        class _account:
+            _account_list = [sim, real]
+
+        def get_account(self, account=None):
+            return types.SimpleNamespace(balance=1.0, available=1.0)
+
+    class Desk:
+        futures = types.SimpleNamespace(api=Api(), kind='futures')
+        stocks = None
+        _account_kind = 'real'
+
+        def account_view(self):
+            return view
+
+        def feed_of(self, symbol=''):
+            return self.futures
+
+        def account_key_for(self, target=''):
+            return 'real'
+
+    view = accounts.AccountView(Desk())
+    assert view.labels() == ['快期模拟', 'N南华期货/123456']
+    assert view.instance_for('real') is real
+    assert view.instance_for('kq') is sim
+    assert view.is_real('DCE.v2701', 'real') is True
+    assert view.is_real('DCE.v2701', 'kq') is False
+    trader = Trading(Desk())
+    assert trader.account_label('DCE.v2701') == '天勤实盘'
+    assert trader.is_real('DCE.v2701') is True
+
+
+def test_summary_prefers_account_instance_get_account():
+    """资金卡必须取**选中的账户实例**自己的资金 ✓
+
+    用户实测 2026-12-23：切到 TqAccount 实盘后资金卡仍是快期模拟的
+    10,195,284.62。真实 TqAccount / TqKq 都有 `get_account()`，它按实例的
+    `_account_key` 取数；`api.get_account(account=...)` 只作兜底（测试桩 /
+    老版本），绝不能让它把别的账户的数据塞进来。
+    """
+    import sys
+    import types
+    ROOT = pathlib.Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(ROOT))
+    from minibt.desk import accounts
+
+    class TqAccount:
+        _broker_id = 'H宏源期货'
+        _account_id = '901211729'
+
+        def get_account(self):
+            return types.SimpleNamespace(balance=14183.06, available=14183.06)
+
+    class TqKq:
+        _broker_id = '快期模拟'
+        _account_id = ''
+
+        def get_account(self):
+            return types.SimpleNamespace(balance=10195284.62,
+                                         available=10195284.62)
+
+    real = TqAccount()
+    sim = TqKq()
+
+    class Api:
+        class _account:
+            _account_list = [sim, real]
+
+        def get_account(self, account=None):
+            # 模拟旧路径：多账户路由串了，总返回快期模拟
+            return sim.get_account()
+
+    class Desk:
+        futures = types.SimpleNamespace(api=Api(), kind='futures')
+        stocks = None
+        _account_kind = 'real'
+
+        def feed_of(self, symbol=''):
+            return self.futures
+
+        def push_log(self, text, level='info'):
+            pass
+
+    view = accounts.AccountView(Desk())
+    real_payload = view.summary('DCE.v2701', 'real')
+    assert real_payload['values']['balance'] == 14183.06
+    assert real_payload['label'] == 'H宏源期货/901211729'
+    assert view.summary('DCE.v2701', 'kq')['values']['balance'] == 10195284.62
+
+
+def test_on_account_uses_page_from_frontend():
+    """点开交易账户页签时按前端给的 `page` 推送账户数据 ✓
+
+    多标签 / 同合约多页时，以前总推 `tabs` 第一个合约的账户 → 资金卡
+    与下拉框对不上。
+    """
+    import sys
+    ROOT = pathlib.Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(ROOT))
+    from minibt.desk.app import Desk
+
+    desk = Desk(offline=True, allow_trading=False)
+    desk.sent = []
+    desk.sender = desk.sent.append
+    desk._booted = True
+    desk.tabs['SHFE.ad2612'] = {
+        'cycle': 60, 'layout': {'symbols': ['SHFE.ad2612']}}
+    desk.tabs['DCE.v2701'] = {
+        'cycle': 60, 'layout': {'symbols': ['DCE.v2701']}}
+    desk._account_keys = {}
+    captured = []
+    desk._account_patch = lambda symbol='', page='': (  # type: ignore[method-assign]
+        captured.append((symbol, page)) or {})
+    desk._on_account({'page': 'chart:DCE.v2701~2', 'cell': 0})
+    assert captured == [('DCE.v2701', 'chart:DCE.v2701~2')]
+    desk._on_account({})
+    assert captured[-1] == ('SHFE.ad2612', '')
 
 
 def test_account_kwargs_never_passes_none():

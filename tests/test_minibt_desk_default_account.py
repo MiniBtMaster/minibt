@@ -108,6 +108,29 @@ def test_existing_page_account_is_not_overwritten():
     assert desk.account_key_for('chart:SHFE.cu2612#0') == 'real'
 
 
+def test_switch_mirrors_page_key_and_prefers_cell_key():
+    """单图切换账户：`page#0` 与 `page` 两个 key 必须一致 ✓
+
+    用户实测 2026-12-23：带上 `cell=0` 切换后，`page` 还停在旧的 `kq`，
+    `account_key_for(symbol)` / `trading_state` / 下单都读回快期模拟 ✗。
+    """
+    desk = _desk()
+    desk._on_open_chart({'symbol': 'DCE.v2701', 'name': 'PVC'})
+    # 模拟旧数据：页级与格级都曾经是 kq
+    desk._account_keys['chart:DCE.v2701'] = 'kq'
+    assert desk.set_account_kind('real', 'chart:DCE.v2701', 0) is True
+    assert desk._account_keys['chart:DCE.v2701#0'] == 'real'
+    assert desk._account_keys['chart:DCE.v2701'] == 'real'
+    assert desk.account_key_for('DCE.v2701') == 'real'
+    assert desk.account_key_for('chart:DCE.v2701') == 'real'
+    assert desk.account_key_for('chart:DCE.v2701#0') == 'real'
+    assert desk.trading_state('DCE.v2701')['key'] == 'real'
+    # 反向切回快期模拟也要同步（不能残留旧 real）
+    assert desk.set_account_kind('kq', 'chart:DCE.v2701', 0) is True
+    assert desk._account_keys['chart:DCE.v2701'] == 'kq'
+    assert desk.account_key_for('DCE.v2701') == 'kq'
+
+
 def test_login_mode_sets_home_and_default_account():
     """登录不带实盘 → kq；带 TqAccount 实盘 → real（用户 2026-11-24）✓"""
     desk = _desk()
@@ -129,3 +152,39 @@ def test_login_mode_sets_home_and_default_account():
     # 新开实时图表也跟随这次登录的默认账户 ✓
     desk._on_open_chart({'symbol': 'SHFE.ni2612', 'name': '镍'})
     assert desk.account_key_for('chart:SHFE.ni2612#0') == 'real'
+
+
+def test_login_default_syncs_pages_opened_before_login():
+    """登录前恢复的图表页（默认写成 kq）→ 登录带实盘后跟着变 real ✓
+
+    用户实测 2026-12-23：首页已经是 TqAccount（14,183.06），交易页
+    却还停在快期模拟（10,195,284.62）。
+    """
+    desk = _desk()
+    desk._account_keys['chart:SHFE.cu2612#0'] = 'kq'
+    desk._account_keys['chart:SHFE.cu2612'] = 'kq'
+    desk._account_keys['chart:SHFE.ni2612#0'] = 'kq'
+    desk._account_user = {'chart:SHFE.ni2612'}
+    desk._apply_futures_login_default_account(True)
+    assert desk._account_keys['chart:SHFE.cu2612#0'] == 'real'
+    assert desk._account_keys['chart:SHFE.cu2612'] == 'real'
+    # 用户手选过的页不覆盖 ✓
+    assert desk._account_keys['chart:SHFE.ni2612#0'] == 'kq'
+
+
+def test_after_login_pushes_every_page_account():
+    """连上后每个实时页都要推账户数据 + 目录（不能只推第一个 tab）✓"""
+    desk = _desk()
+    desk.tabs['SHFE.cu2612'] = {'cycle': 60}
+    desk.tabs['SHFE.ni2612'] = {'cycle': 60}
+    desk._account_keys = {
+        'chart:SHFE.cu2612#0': 'real',
+        'chart:SHFE.ni2612#0': 'kq',
+    }
+    desk.sent.clear()
+    desk._push_all_account_panels()
+    text = '\n'.join(str(item) for item in desk.sent)
+    assert '"type":"account"' in text
+    assert '"page":"chart:SHFE.cu2612"' in text
+    assert '"page":"chart:SHFE.ni2612"' in text
+    assert '"type":"account_kind"' in text

@@ -1,0 +1,9 @@
+# Python F 类静态检查基线快照（第二十八期）
+# 用法：python scripts/check_py_flakes.py --baseline tests/pyflakes_baseline.txt
+# 规则只允许减少（减少后可重新 --write-baseline 收紧）✓
+# select: F401
+minibt F401 275
+minibt INVALID-SYNTAX 1
+pylightcharts F401 18
+scripts F401 14
+tests F401 151

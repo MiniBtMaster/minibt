@@ -41,9 +41,9 @@ def _desk(**kwargs):
     return desk
 
 
-def test_default_is_dark_without_config(prefs):
+def test_default_is_graphite_without_config(prefs):
     assert prefs.settings().get('app_theme') in (None, '')
-    assert _desk().theme == 'dark'
+    assert _desk().theme == 'graphite'
 
 
 def test_toggle_persists_immediately(prefs):
@@ -88,11 +88,11 @@ def test_explicit_theme_argument_wins(prefs):
     assert _desk(theme='light').theme == 'light'
 
 
-def test_broken_prefs_file_falls_back_to_dark(prefs):
+def test_broken_prefs_file_falls_back_to_graphite(prefs):
     prefs.save({'settings': {'app_theme': 'light'}})
     from pathlib import Path
     Path(prefs.PREFS_FILE).write_text('{ not json', encoding='utf-8')
-    assert _desk().theme == 'dark'      # 坏文件不崩、回到默认 ✓
+    assert _desk().theme == 'graphite'      # 坏文件不崩、回到默认 ✓
 
 
 def test_boot_patch_carries_saved_theme(prefs):
@@ -115,4 +115,4 @@ def test_frontend_theme_flow_guards():
     assert "this.send('set_theme', { theme: this.theme });" in app_ts
     # 设置页 app_theme → 也发 set_theme（本地也写一份 localStorage 当下次快路径）
     assert "if (key === 'app_theme') {" in app_ts
-    assert "window.localStorage.setItem(THEME_KEY, theme);" in app_ts
+    assert "window.localStorage.setItem(THEME_KEY, requested);" in app_ts

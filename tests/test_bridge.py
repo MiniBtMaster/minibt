@@ -119,7 +119,7 @@ def test_create_series_goes_through_bridge(chart, kind, method):
 
 
 def test_add_series_generic_kind(chart):
-    series = chart.add_series('Baseline', name='close', base_value=50, top_line_color='#0f0')
+    chart.add_series('Baseline', name='close', base_value=50, top_line_color='#0f0')
     script = chart.captured[-1]
     assert '"Baseline"' in script
     assert '"topLineColor"' in script      # snake_case -> camelCase

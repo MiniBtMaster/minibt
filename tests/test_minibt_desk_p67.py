@@ -2,6 +2,7 @@
 import pathlib
 
 import pytest
+from desk_source import legacy_app_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -84,7 +85,7 @@ def test_strategy_overlay_uses_line_names(tmp_path, monkeypatch):
 
 # ------------------------------------------------------- ② 指标算满长度
 def test_indicator_limit_covers_all_bars():
-    app = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    app = legacy_app_source()
     # 内置 / 个人 / 完整库 都按 `len(frame)` 出线；多格走 `limit=limit`
     # （`thrift=True` 时按实际长度，节拍器里每格用 ✓）
     assert app.count('limit=max(600, len(frame)') >= 2

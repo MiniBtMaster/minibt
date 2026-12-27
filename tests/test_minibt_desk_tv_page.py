@@ -204,7 +204,7 @@ def test_frontend_list_page_and_entries():
     assert '_showTabMenu' in app and '查看原始码（只读）' in app
     home = _read(DESK_TS / 'home-page.ts')
     assert 'data-nav="tv"' in home and 'onOpenTv' in home
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     for selector in ('.desk-tv-grid', '.desk-tv-card', '.desk-tv-card-use',
                      '.desk-tv-card-tag', '.desk-tv-source'):
         assert selector in css, selector
@@ -245,7 +245,7 @@ def test_card_tag_is_html_overlay(tv):
     page = _read(DESK_TS / 'tv-page.ts')
     assert 'desk-tv-card-tag' in page
     assert 'const tag = item.user' in page
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     assert '.desk-tv-card-tag {' in css
     assert 'right: 10px; top: 10px;' in css
     # SVG 里不再烘焙右上角方块（类型挪到页脚，信息不丢 ✓）
@@ -325,7 +325,7 @@ def test_local_chart_page_keeps_absolute_layout():
     （实测 1253px > 窗口 865px）→ 底部「交易/编辑器」被顶到窗口外
     （要最大化才看得到）、编辑器滚动区也在窗口外（滚不动 ✗）。
     """
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     assert '.desk-stack > * { position: absolute; inset: 0; }' in css
     start = css.index('.desk-chart-page {')
     rule = css[start:css.index('}', start)]
@@ -350,7 +350,7 @@ def test_close_tab_goes_to_neighbour():
     """关页签 → 跳**后一个**；是最后一个就跳**前一个**（不回首页 ✓）"""
     ts = _read(DESK_TS / 'app.ts')
     # v1.3.9-26：`closeTab` 里加了「关重复页不退订后端」的判断 → 切片放宽 ✓
-    body = ts.split('closeTab(id: string): void {', 1)[1][:8000]
+    body = ts.split('closeTab(id: string, skipPrompt = false): void {', 1)[1][:8000]
     assert 'const order = [...this.tabs.keys()];' in body
     assert 'const neighbour = order[index + 1] || order[index - 1]' in body
     assert 'if (neighbour && neighbour !== HOME_TAB_ID)' in body
@@ -368,7 +368,7 @@ def test_back_top_button_is_css_anchored():
     body = page.split('private _syncTopButton()', 1)[1][:1500]
     assert 'button.style.left' not in body
     assert 'button.style.top' not in body
-    css = _read(DESK_TS / 'desk.css')
+    css = (_read(DESK_TS / 'desk.css') + _read(DESK_TS / 'desk-pages.css'))
     block = css.split('.desk-tv-top {', 1)[1].split('}', 1)[0]
     assert 'position: fixed;' in block
     assert 'right: 22px;' in block and 'bottom: 22px;' in block

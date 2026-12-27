@@ -320,7 +320,8 @@ def test_editor_help_documents_the_two_line_styles():
 
 def test_editor_add_indicator_only_reports_loaded_ones():
     """「编辑器 → 加到图表」只对**真的加上**的报成功（不再假 SUCCESS ✓）"""
-    app = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     block = app.split('    def _on_editor_add_indicator', 1)[1]
     block = block.split('    def _clear_local_page_strategies', 1)[0]
     assert 'ok = self._on_local_add_indicator(' in block

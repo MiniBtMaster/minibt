@@ -29,13 +29,14 @@ def test_toolbar_icons_are_monochrome_svg():
         assert f'export const {name}' in icons, name
     assert 'stroke="currentColor"' in icons
     page = (DESK_TS / 'chart-page.ts').read_text(encoding='utf-8')
-    # emoji 全换掉了（浅色主题下又淡又花 ✗）—— 只看**按钮文本**那一行，
-    # 注释里提到旧名字没关系 ✓
-    for emoji, icon in (('🗑', 'ICON_TRASH'), ('🧹', 'ICON_ERASER'),
-                        ('✏️', 'ICON_PENCIL'), ('📷', 'ICON_CAMERA'),
-                        ('🔔', 'ICON_BELL')):
+    # emoji 全换掉了（浅色主题下又淡又花 ✗）—— 只看**按钮图标**那一行，
+    # 注释里提到旧名字没关系 ✓；工具栏「清空画线」按钮已移除（右键/对象树），
+    # 删除按钮使用当前 ICON_TRASH ✓
+    for emoji in ('🗑', '🧹', '✏️', '📷', '🔔'):
         assert f"_toolButton('{emoji}'" not in page, emoji
+    for icon in ('ICON_TRASH', 'ICON_PENCIL', 'ICON_CAMERA', 'ICON_BELL'):
         assert f'innerHTML = {icon};' in page, icon
+    assert "ICON_ERASER" not in page
     css = (DESK_TS / 'desk.css').read_text(encoding='utf-8')
     assert '.desk-tool > svg { display: block;' in css
 
@@ -56,6 +57,8 @@ def test_light_theme_asset_is_built():
     """构建产物要带上这些修复（desk.js / desk.css 里能查到）✓"""
     css = (ROOT / 'pylightcharts' / 'js' / 'desk.css').read_text(encoding='utf-8')
     assert '.desk-book-btn.plain' in css
-    script = (ROOT / 'pylightcharts' / 'js' / 'desk.js').read_text(
+    script = ''.join((ROOT / 'pylightcharts' / 'js' / name).read_text(
         encoding='utf-8', errors='ignore')
+        for name in ('desk.js', 'desk-chart-core.js',
+                     'desk-chart.js', 'desk-local-chart.js'))
     assert '_applyLegendColors' in script or 'applyLegendColors' in script

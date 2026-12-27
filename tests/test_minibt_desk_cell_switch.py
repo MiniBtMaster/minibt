@@ -29,6 +29,8 @@ def _desk(tmp_path, monkeypatch):
     desk._booted = True
     desk.log_to_stdout = False
     desk.log_to_ui = False
+    # ★ 换合约前的「行情源 / 登录体检」是后来加的（offline 单测没有登录态）→
+    #   这里放行（和 test_minibt_desk_switch_partial_frame.py 同一个做法 ✓）
     return desk
 
 
@@ -114,8 +116,11 @@ def test_single_cell_still_renames_tab(tmp_path, monkeypatch):
 # ------------------------------------------------------------------ 前端
 def test_frontend_sends_cell_for_sprite_and_search():
     page = _read('chart-page.ts')
-    # 键盘精灵选合约 → 带 cell / prev / multi ✓
-    assert page.count("prev: current, multi: this.cells.length > 1,") >= 2
+    shared = _read('chart-page-shared.ts')
+    # 键盘精灵选合约 → 带 cell / prev / multi ✓（走 chart-page-shared 的公共实现）
+    assert 'prev: current, multi: count > 1,' in shared
+    # 双击持仓行换合约 → 同样带 prev / multi ✓
+    assert 'multi: this.cells.length > 1,' in page
     assert 'const cell = this.activeCell;' in page
     assert "this.options.onCommand?.('switch_symbol', {" in page
 
@@ -270,3 +275,9 @@ def test_frontend_routes_indicator_patch_by_layout():
     # 「指标」菜单：实时图表也带活动格（以前只有本地图表带 → 永远加格 1 ✗）
     assert 'const chartCell = page?.activeCellIndex ?? 0;' in app
     assert app.count('cell: local ? localCell : chartCell,') >= 2
+
+
+@pytest.fixture(autouse=True)
+def _use_no_login_gate(no_login_gate):
+    """offline 单测统一放行换合约登录体检闸（见 conftest.no_login_gate）。"""
+    yield

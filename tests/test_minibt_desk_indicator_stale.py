@@ -8,12 +8,13 @@ import pytest
 from minibt.desk import tools as desk_tools
 from minibt.desk import user_prefs
 from minibt.desk.app import _same_indicator_key
+from desk_source import legacy_app_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 JSLIB = ROOT / 'jslib' / 'src' / 'desk'
 CHART = (JSLIB / 'chart-page.ts').read_text(encoding='utf-8')
 LAYER = (JSLIB / 'indicator.ts').read_text(encoding='utf-8')
-APP_PY = (ROOT / 'minibt' / 'desk' / 'app.py').read_text(encoding='utf-8')
+APP_PY = legacy_app_source()
 
 
 @pytest.fixture()

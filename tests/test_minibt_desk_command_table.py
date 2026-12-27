@@ -22,6 +22,7 @@ from minibt.desk.commands_chart import ChartCommands
 from minibt.desk.commands_datahub import DataHubCommands
 from minibt.desk.commands_ops import OpsCommands
 from minibt.desk.commands_quote import QuoteCommands
+from minibt.desk.commands_screener import ScreenerCommands
 from minibt.desk.commands_trade import TradeCommands
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -29,6 +30,7 @@ BASELINE = ROOT / 'tests' / 'command_table_baseline.txt'
 OWNERS = {
     DataHubCommands: DataHubCommands.COMMANDS,
     QuoteCommands: QuoteCommands.COMMANDS,
+    ScreenerCommands: ScreenerCommands.COMMANDS,
     ChartCommands: ChartCommands.COMMANDS,
     TradeCommands: TradeCommands.COMMANDS,
     OpsCommands: OpsCommands.COMMANDS,
@@ -47,7 +49,7 @@ def _baseline() -> dict[str, str]:
 def test_command_mapping_matches_baseline():
     """命令名 / 处理方法不能悄悄变（改名 = 前端按钮失灵 ✗）"""
     assert SPECS == _baseline()
-    assert len(SPECS) == 337
+    assert len(SPECS) == 413
 
 
 def test_no_duplicate_command_between_domains():

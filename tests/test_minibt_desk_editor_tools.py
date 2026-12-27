@@ -277,7 +277,8 @@ def test_editor_panel_wires_new_commands():
 def test_diff_feature_is_gone():
     """「对比」功能已删除（用户：没什么用处 ✓）"""
     panel = _read('desk/editor-panel.ts')
-    assert '对比' not in panel
+    assert "'editor_diff'" not in panel and 'editor_diff' not in panel
+    assert '打开对比' not in panel
     app = legacy_app_source()
     assert '_on_editor_diff' not in app
 
@@ -299,3 +300,158 @@ def test_format_range_dedents_and_reindents():
     text = rows[0]['text']
     assert text.startswith('    x = 1'), text
     assert '\n    y = 2' in text
+
+# ------------------------------------------------------------ 图表翻页（‹ ›）
+def test_image_siblings_supports_page_turn(tmp_path):
+    """用户 2026-11：图表页左右箭头 → 翻**同目录所有图片**（自然序 ✓）"""
+    png = b'\x89PNG\r\n\x1a\n' + b'0' * 24
+    for name in ('10.png', '2.png', '1.png', '1.jpg', 'note.txt'):
+        (tmp_path / name).write_bytes(png)
+    (tmp_path / 'sub').mkdir()
+    (tmp_path / 'sub' / '9.png').write_bytes(png)      # 子目录不算 ✓
+
+    result = personal.read_image(str(tmp_path / '2.png'))
+    assert result['ok'] and result['kind'] == 'image'
+    names = [item['name'] for item in result['siblings']]
+    assert names == ['1.jpg', '1.png', '2.png', '10.png']   # 自然序（2 在 10 前）
+    assert result['index'] == 2
+    assert all(item['path'].endswith(item['name'])
+               for item in result['siblings'])
+
+    # 走 read_file（前端「打开」用的入口）也要带上名单 ✓
+    opened = personal.read_file(str(tmp_path / '10.png'))
+    assert opened['ok'] and len(opened['siblings']) == 4
+    assert opened['index'] == 3
+
+    # 只有一张图的目录 → 名单就 1 条（前端会隐藏箭头 ✓）
+    only = tmp_path / 'solo'
+    only.mkdir()
+    (only / 'a.png').write_bytes(png)
+    single = personal.read_image(str(only / 'a.png'))
+    assert len(single['siblings']) == 1 and single['index'] == 0
+
+
+def test_editor_panel_image_preview_has_page_arrows():
+    """图表 / 图片预览：左右各一个箭头 + ← → 键 + 「3 / 12」计数 ✓"""
+    panel = _read('desk/editor-panel.ts')
+    assert 'desk-editor-image-nav prev' in panel
+    assert 'desk-editor-image-nav next' in panel
+    assert 'private stepImage' in panel
+    assert 'stepImage(-1)' in panel and 'stepImage(1)' in panel
+    assert 'this.imageList' in panel and 'this.imageAt' in panel
+    # 键盘：← → 翻页 / Esc 关闭（捕获阶段，抢在 CodeMirror 前面 ✓）
+    assert 'ArrowLeft' in panel and 'ArrowRight' in panel
+    assert "document.addEventListener('keydown', this.imageKeys, true)" in panel
+    # 张数计数 + 只有一张时隐藏箭头 ✓
+    assert 'desk-editor-image-count' in panel
+    assert 'hidden = !many' in panel
+    # 翻页是让后端重新读那张图（复用同一条 editor_open 链路 ✓）
+    assert "this.options.onCommand('editor_open', { path: target.path })" \
+        in panel
+    # setFile 要把 siblings / index 传进预览 ✓
+    assert 'siblings:' in panel and 'index:' in panel
+    # 打开文本文件时先收起预览（不然浮层盖住编辑器 ✗）
+    assert 'this.hideImagePreview();' in panel
+
+# -------------------------------------------------- 终端 cwd 跟随（cd 之后目录要变）
+def test_terminal_drain_extracts_cmd_prompt_as_cwd():
+    """cmd 的提示符 `C:\\path>` = 真实 cwd（用户 2026-11 ✓）
+
+    提示符**没有换行**（会和输出粘成一行）→ 必须按字节流读、把尾巴抽出来。
+    """
+    from minibt.desk.terminal import TerminalSession
+
+    class _Desk:
+        def __init__(self) -> None:
+            self.pushes: list[dict] = []
+
+        def push(self, patch) -> None:
+            self.pushes.append(patch)
+
+    desk = _Desk()
+    session = TerminalSession(desk, 'C:\\a\\b\\tradingview')
+    # 提示符单独一段（没换行）→ 认出来 + 当 cwd ✓
+    rest = session._drain('C:\\a\\b\\pylightcharts>')
+    assert rest == '', rest
+    assert session.cwd == 'C:\\a\\b\\pylightcharts'
+    cwds = [p['cwd'] for p in desk.pushes if p.get('type') == 'terminal_cwd']
+    assert cwds == ['C:\\a\\b\\pylightcharts']
+
+    # 输出 + 提示符粘在一起 → 输出照样推出去，提示符当 cwd ✓
+    desk.pushes.clear()
+    session._drain('hello\r\nC:\\a\\b\\tradingview>')
+    texts = [p.get('text') for p in desk.pushes
+             if p.get('type') == 'terminal_output']
+    assert 'hello' in texts
+    assert session.cwd == 'C:\\a\\b\\tradingview'
+
+    # 两个提示符粘一起（cmd 常见）→ 只认最后一个 ✓
+    session._drain('C:\\x>C:\\a\\b\\tradingview>C:\\a\\b\\pylightcharts>')
+    assert session.cwd == 'C:\\a\\b\\pylightcharts'
+
+    # 普通输出里带 `>` 但不像提示符 → 不许乱改 cwd ✗
+    before = session.cwd
+    session._drain('a > b\r\n')
+    assert session.cwd == before
+
+
+def test_terminal_cd_updates_cwd_in_real_shell():
+    """真开一个 cmd：`cd ..` 之后 cwd 必须**马上**跟着变（用户截图那个 bug ✓）"""
+    import pytest
+
+    if os.name != 'nt':
+        pytest.skip('Windows 专属（cmd 提示符）')
+    from minibt.desk.terminal import TerminalSession
+
+    class _Desk:
+        def __init__(self) -> None:
+            self.pushes: list[dict] = []
+
+        def push(self, patch) -> None:
+            self.pushes.append(patch)
+
+    root = str(ROOT)
+    desk = _Desk()
+    session = TerminalSession(desk, os.path.join(root, 'tradingview'))
+    session.start()
+    try:
+        for _ in range(80):
+            time.sleep(0.1)
+            if session.cwd.lower().endswith('tradingview'):
+                break
+        session.write('cd ..')
+        for _ in range(80):
+            time.sleep(0.1)
+            if session.cwd.lower().rstrip('\\/') == root.lower():
+                break
+        assert session.cwd.lower().rstrip('\\/') == root.lower(), session.cwd
+        pushed = [p['cwd'] for p in desk.pushes
+                  if p.get('type') == 'terminal_cwd']
+        assert pushed and pushed[-1].lower().rstrip('\\/') == root.lower()
+        # 「终端输出」里不该再出现那行 `C:\\...>` 陈年提示符（就是它骗了用户 ✓）
+        texts = [str(p.get('text') or '') for p in desk.pushes
+                 if p.get('type') == 'terminal_output']
+        assert not any(row.strip().startswith(root) and row.strip().endswith('>')
+                       for row in texts), texts
+    finally:
+        session.stop(quiet=True)
+
+
+def test_editor_panel_follows_real_cwd():
+    """前端：接 `terminal_cwd` + 重开控制台不再把目录重置回去 ✓"""
+    panel = _read('desk/editor-panel.ts')
+    assert 'setTerminalCwd(cwd: string)' in panel
+    assert 'private terminalLive' in panel
+    # 终端已经在跑 → 不许拿 activeDir 覆盖 cwd
+    assert 'if (!this.terminalLive || !this.terminalCwd)' in panel
+    # `cd ..` 本地估算也要靠谱（绝对/相对/多个 `..` / /d / 引号 ✓）
+    body = panel[panel.index('private _trackCd('):]
+    body = body[:body.index('private _syncTerminalPrompt(')]
+    assert '/^\\/d\\s+/i' in body            # cd /d C:\x
+    assert 'parts.pop()' in body              # cd .. / cd ../..
+    assert "segment === '..'" in body         # 多段 .. 也要处理
+    assert '[&|;<>]' in body                  # `cd x && y` 不瞎猜
+    app = _read('desk/app.ts')
+    assert "patch.type === 'terminal_cwd'" in app
+    assert 'setTerminalCwd?: (cwd: string) => void;' in app
+

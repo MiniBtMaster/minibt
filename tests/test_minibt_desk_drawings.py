@@ -127,20 +127,23 @@ def test_shared_toolbox_and_hook():
 
 
 def test_pages_wire_drawings_sync():
+    common = (_read('chart-common.ts')
+              + _read('chart-common-extra-bundle.ts'))
+    assert "export { DrawingsSync } from './drawings-sync';" in common
     for name in ('chart-page.ts', 'local-chart-page.ts'):
         page = _read(name)
-        assert "from './drawings-sync'" in page
+        # 共享运行时经 chart-common barrel 引入（页面包不再各自内联）
+        assert 'DrawingsSync' in page
+        assert "from './chart-common'" in page
         assert 'private _drawings(): DrawingsSync {' in page
+        assert 'new DrawingsSync({' in page
         assert "save: (key, items) => this.options.onCommand?.(" in page
         assert "'save_drawings', { key, items }" in page
         assert "'drawings', { key }" in page
-        assert 'applyDrawings(payload: { key?: string; items?: unknown[] }): void {' in page
+        assert 'applyDrawings(payload: { key?: string; items?: unknown[]' in page
+        assert 'this._drawings().apply(payload);' in page
         # ★ 键 = 合约|周期（同品种不同周期分开；周期**按格**取 ✓）
-        if name == 'chart-page.ts':
-            assert 'return `${symbol}|${this.cycleOfCell(index)}`;' in page
-        else:
-            # ★ 多布局多周期：周期要**按格**取（和实时图表同口径 ✓）
-            assert 'return `${symbol}|${this.cycleOfCell(index)}`;' in page
+        assert 'return `${symbol}|${this.cycleOfCell(index)}`;' in page
         # 画线工具箱 = 共用一个（只显示当前格 ✓）
         assert 'sync.showToolBox(this.toolBoxOn, this._activeHandlerId());' in page
         # 换周期 / 换合约 / 换布局 / 清空 都要刷新 ✓
@@ -168,10 +171,9 @@ def test_toolbox_lives_in_left_rail():
         # 换格 / 换布局 / 重画都要跟着搬 ✓
         assert 'if (this.toolBoxOn) this._applyToolBoxMode();' in page
         assert 'this._detachToolBoxFromRail();' in page
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(
-        encoding='utf-8')
+    css = ((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-draw-rail {' in css
-    assert 'flex: 0 0 46px;' in css                # 窄于右侧 210px 的二级报价 ✓
+    assert 'flex: 0 0 38px;' in css                # 窄于右侧 210px 的二级报价 ✓
     assert '.desk-draw-rail-box {' in css
     assert 'position: static !important;' in css   # 原本绝对定位 → 改成流式 ✓
 
@@ -201,8 +203,7 @@ def test_rail_uses_original_icons_and_zero_gaps():
     2026-10-30 用户要求：间距从 2px 改成 0（贴住工具栏和图表边），
     工具条圆角 8px 改成直角。
     """
-    css = (ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(
-        encoding='utf-8')
+    css = ((ROOT / 'jslib' / 'src' / 'desk' / 'desk.css').read_text(encoding='utf-8') + (ROOT / 'jslib' / 'src' / 'desk' / 'desk-pages.css').read_text(encoding='utf-8'))
     rail = css.split('.desk-draw-rail {', 1)[1].split('}', 1)[0]
     box = css.split('.desk-draw-rail-box {', 1)[1].split('}', 1)[0]
     # 导航条四边不留白（上 / 左 / 右都是 0 ✓）
@@ -213,7 +214,8 @@ def test_rail_uses_original_icons_and_zero_gaps():
     # 工具箱铺满导航条内容宽度 → 左右正好 0 ✓
     assert 'width: 100%;' in box
     assert 'margin: 0;' in box
-    # 工具条直角（原来是 8px 圆角 ✗）
+    # 工具条直角（原来是 8px 圆角 ✗）+ 描边 0（与导航条边框重叠 ✗）
+    assert 'border: 0 !important;' in box
     assert 'border-radius: 0 !important;' in box
     assert 'border-radius: 8px !important;' not in box
     # 图标不再缩放（29px 原样）✓

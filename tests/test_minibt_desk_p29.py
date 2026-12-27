@@ -3,6 +3,7 @@ import json
 import pathlib
 
 import pytest
+from desk_source import legacy_app_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -17,7 +18,7 @@ def test_layout_summary_omits_indicator_count():
     assert 'Number(row.indicators || 0)' not in page
     assert '${indicators}指标' not in page
     # 后端仍保留 indicators 字段供内部使用，但 desc 不拼指标 / 参数 ✓
-    app = _read('minibt/desk/app.py')
+    app = legacy_app_source()
     assert "'indicators': sum(len(cell.get('indicators') or [])" in app
     assert "for item in cell.get('indicators') or []:" not in app.split(
         'def _layout_view', 1)[1].split('def _on_layouts', 1)[0]
@@ -56,7 +57,7 @@ def test_ticker_filters_unquoted_rows(tmp_path, monkeypatch):
 
 def test_quote_page_is_not_position_relative():
     """`.desk-quote-page` 不能覆盖 `.desk-stack > *` 的绝对定位（会溢出 ✗）"""
-    css = _read('jslib/src/desk/desk.css')
+    css = (_read('jslib/src/desk/desk.css') + _read('jslib/src/desk/desk-pages.css'))
     block = css.split('.desk-quote-page {', 1)[1].split('}', 1)[0]
     assert 'position: relative' not in block
     assert 'height: 100%' in block and 'min-height: 0' in block
@@ -207,6 +208,7 @@ def test_kline_full_replace_when_initial_frame_grows(tmp_path, monkeypatch):
                                 'indicators': [], '_kline_frame_len': 2}
     desk._refresh_tabs()
     feed.rows = 30
+    desk.feed_windows().clear()
     desk.sent.clear()
     desk._refresh_tabs()
     patch = [json.loads(row[len('window.__desk.applyPatch('):-2])

@@ -25,7 +25,9 @@ def test_default_is_all_tools():
     # v1.3.8-5：新增 desk_pi / desk_vscode → 72 → 74
     # v1.3.9 ：新增 desk_local_account（本地模拟账户持仓操作）→ 74 → 75
     # 2026-12 ：新增 desk_chart_context / desk_analysis_pack → 75 → 77
-    assert len(_names()) == len(desk_tools.NAMES) == 77
+    # 2026-12-21：新增 desk_external_signal / desk_personal_package → 77 → 79
+    # 2026-12-22：新增 desk_screener → 79 → 80
+    assert len(_names()) == len(desk_tools.NAMES) == 80
 
 
 def test_core_subset(monkeypatch):
@@ -50,7 +52,7 @@ def test_explicit_list(monkeypatch):
 
 def test_all_keyword(monkeypatch):
     monkeypatch.setenv('MINIBT_MCP_TOOLS', 'all')
-    assert len(_names()) == 77
+    assert len(_names()) == 80
 
 
 def test_schema_shape_unchanged():

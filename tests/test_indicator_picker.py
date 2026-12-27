@@ -33,7 +33,11 @@ def test_favorites_persist(prefs_file):
                                  'settings': {}, 'exports': [],
                                  'login': {},
                                  'watch': {'favorites': [], 'groups': [],
-                                           'pins': {}}}
+                                           'pins': {},
+                                           'localFavorites': [],
+                                           'localFav': {'cycle': 60,
+                                                        'length': 10000}},
+                                 'session': {'tabs': [], 'at': ''}}
     assert user_prefs.toggle_favorite('pta_macd', True) == ['pta_macd']
     assert user_prefs.favorites() == ['pta_macd']
     assert prefs_file.is_file()
@@ -339,7 +343,7 @@ def test_chart_type_command_and_reopen():
         'cmd': 'set_chart_type', 'payload': {'kind': 'line'}}))
     patch = _patches(desk.sent)[-1]
     assert patch == {'type': 'chart_type', 'symbol': 'SHFE.rb2610',
-                     'kind': 'line'}
+                     'kind': 'line', 'cell': 0}
     assert desk.tabs['SHFE.rb2610']['chart_type'] == 'line'
 
     # 重开 tab 也要恢复类型 ✓
@@ -358,11 +362,14 @@ def test_chart_type_command_and_reopen():
 
 def test_chart_type_ui_source():
     chart = _read(DESK_TS / 'chart-page.ts')
-    for key in ('_applyChartType', 'LineSeries', 'AreaSeries',
-                'BaselineSeries', 'BarSeries', 'setChartType',
+    kinds = _read(DESK_TS / 'chart-types.ts')
+    for key in ('_applyChartType', 'createChartSeries', 'setChartType',
                 'openIndicatorMenu', 'setPicker', 'openTemplatePicker',
                 'setTemplates', 'setFavorites'):
         assert key in chart, key
+    for key in ('LineSeries', 'AreaSeries', 'BaselineSeries', 'BarSeries',
+                'CandlestickSeries', 'HlcAreaSeriesView', 'HighLowSeriesView'):
+        assert key in kinds, key
     app = _read(DESK_TS / 'app.ts')
     for key in ("'indicator_picker'", "'templates'", "'chart_type'",
                 "'favorites'"):

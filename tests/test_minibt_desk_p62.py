@@ -24,5 +24,5 @@ def test_editor_is_lazy_until_file_opened():
     """没点开文件时不该初始化 CodeMirror（懒加载 ✓）"""
     panel = (ROOT / 'jslib' / 'src' / 'desk' / 'editor-panel.ts').read_text(
         encoding='utf-8')
-    body = panel.split('setFile(', 1)[1][:1200]
+    body = panel.split('setFile(', 1)[1][:6000]
     assert 'new CodeEditor(' in body

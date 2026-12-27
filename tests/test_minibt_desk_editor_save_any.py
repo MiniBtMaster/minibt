@@ -78,5 +78,9 @@ def test_save_uses_opened_whitelist():
     assert 'allowed = True' in block
     assert '只能保存个人目录 / 打开过的文件 /' in block
     # 编辑器保存不再说「个人源码」（现在能保存任何打开过的文件 ✓）
-    app = _read('minibt/desk/app.py')
+    import sys
+    from pathlib import Path as _Path
+    sys.path.insert(0, str(_Path(__file__).resolve().parent))
+    from desk_source import legacy_app_source
+    app = legacy_app_source()
     assert "self.push_log(f'已保存：{result[\"path\"]}', 'success')" in app

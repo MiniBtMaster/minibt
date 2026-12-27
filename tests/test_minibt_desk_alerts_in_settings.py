@@ -6,9 +6,12 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 JSLIB = ROOT / 'jslib' / 'src' / 'desk'
 SETTINGS = (JSLIB / 'settings-page.ts').read_text(encoding='utf-8')
+# ★ 2026-12-26：设置页的中低频子页（资讯数据源 / 告警通道 / 模拟账户）已拆进
+#   `settings-pages-panel.ts`（懒加载 chunk）→ 表单断言要到这里找 ✓
+PANEL = (JSLIB / 'settings-pages-panel.ts').read_text(encoding='utf-8')
 SUITE = (JSLIB / 'suite-pages.ts').read_text(encoding='utf-8')
 APP = (JSLIB / 'app.ts').read_text(encoding='utf-8')
-CSS = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+CSS = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
 
 
 def test_nav_has_alerts_after_info_sources():
@@ -22,12 +25,15 @@ def test_nav_has_alerts_after_info_sources():
 
 
 def test_settings_renders_alert_channels():
-    for token in ('_renderAlerts', 'ops_notify_config', 'ops_notify_test',
+    # 表单本体在 PANEL（函数名 `renderAlerts`，不再是 `_renderAlerts`）✓
+    for token in ('renderAlerts', 'ops_notify_config', 'ops_notify_test',
                   '微信公众号', '企业微信', '自定义 Webhook',
                   'xtuis', 'wx.xtuis.cn'):
-        assert token in SETTINGS, token
+        assert token in PANEL, token
+    # 入口 / 导航还在 settings-page.ts ✓
     assert 'setNotify(' in SETTINGS
-    assert 'bell:' in SETTINGS          # 导航图标
+    assert '_renderAlerts' in SETTINGS          # 外框（转去懒加载面板）✓
+    assert "'bell'" in SETTINGS                 # 导航图标（现在是三元表达式）
 
 
 def test_ops_page_dropped_the_alert_card():

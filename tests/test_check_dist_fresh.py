@@ -74,7 +74,17 @@ def test_cli_on_real_dist_if_present(tmp_path):
     sdists = sorted(dist.glob('*.tar.gz')) if dist.is_dir() else []
     if not sdists:
         return
+    # 仓库里可能保留旧版本发布包（如 0.2.4，而 pyproject 已到 0.2.5）→
+    # 只检查与当前 pyproject 版本一致的包；旧版本是历史发布物，不应当成
+    # 工作区未打包导致失败 ✓
+    import re as _re
+    pyproject = (ROOT / 'pyproject.toml').read_text(encoding='utf-8')
+    match = _re.search(r'^version\s*=\s*["\']([^"\']+)', pyproject, _re.M)
+    version = match.group(1) if match else ''
+    current = [item for item in sdists if version and version in item.name]
+    if not current:
+        return
     module = _script()
-    checked, problems = module.check(sdists[-1], ROOT)
+    checked, problems = module.check(current[-1], ROOT)
     assert checked > 100
     assert problems == []

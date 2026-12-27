@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -123,6 +125,19 @@ def test_ops_service_snapshot_and_tasks(tmp_path):
     assert any(item['name'] == 'hb' and item['ok'] for item in results)
     record = service.notify('hi', 'test')
     assert record['results']
+
+
+def test_ops_import_does_not_eagerly_load_smtp_or_urllib():
+    """`_poll_order_receipts` 首拍只读告警规则：import ops 不能拉 smtplib ✓"""
+    code = (
+        'import sys; import minibt.desk.ops; '
+        'bad = [m for m in ("smtplib", "urllib.request", "email.message") '
+        'if m in sys.modules]; print(",".join(bad))'
+    )
+    out = subprocess.check_output(
+        [sys.executable, '-c', code], text=True,
+        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert out.strip() == ''
 
 
 def test_headless_parser_defaults():

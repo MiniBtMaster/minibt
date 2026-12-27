@@ -23,7 +23,7 @@ def _read(name: str) -> str:
 # ------------------------------------------------------------ ① 关掉再打开
 def test_close_tab_clears_cached_pages():
     app = _read('app.ts')
-    block = app[app.index('    closeTab(id: string): void {'):]
+    block = app[app.index('    closeTab(id: string, skipPrompt = false): void {'):]
     block = block[:block.index('    /**')]
     # 关页时把缓存的页面引用清掉，否则再打开什么都不出现 ✗
     assert 'this.infoPage = null;' in block
@@ -45,7 +45,7 @@ def test_settings_note_has_no_tushare_hint():
 # ------------------------------------------------------------ ③ 悬浮球颜色 / π
 def test_float_ball_font_follows_theme_accent():
     """用户 2026-11-08：π 的字色跟主题色（不要自选底色时的深色覆盖）"""
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     assert '.desk-pi-float-icon[data-custom="1"] { color:' not in css
     icon = css.split('.desk-pi-float-icon {', 1)[1].split('}', 1)[0]
     assert 'color: var(--desk-accent)' in icon
@@ -87,7 +87,7 @@ def test_float_ball_color_setting_and_pi_symbol():
         in app
     assert "if (key === 'pi_float_color')" in app
     assert 'this.piFloat?.setBallColor(' in app
-    css = (JSLIB / 'desk.css').read_text(encoding='utf-8')
+    css = ((JSLIB / 'desk.css').read_text(encoding='utf-8') + (JSLIB / 'desk-pages.css').read_text(encoding='utf-8'))
     icon = css.split('.desk-pi-float-icon {', 1)[1].split('}', 1)[0]
     assert 'font-size: 22px' in icon            # π 要够大 ✓
     # 字色跟随主题色（不再为自选底色改深色 ✓）
@@ -103,7 +103,8 @@ def test_calendar_dots_are_top_dom_badges():
         # v1.3.7-68：旧 tooltip 已禁用（改用悬停卡片 ✓）
         assert "badge.removeAttribute('title')" in page, name
         assert 'private _bindCalPopover(' in page, name
-        assert 'paneRect.top - hostRect.top + 4' in page, name
+        # 2026-12-23：圆点事件对齐 Talyx → 从顶部改到成交量底部 ✓
+        assert 'paneRect.bottom - hostRect.top' in page, name
         assert 'subscribeVisibleLogicalRangeChange' in page, name
         # 本地图表单格时 `cellBars[0]` 可能是空数组 → 回退 `this.bars`
         assert 'this.calBadges' in page, name

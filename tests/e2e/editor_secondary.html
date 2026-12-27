@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>minibt desk editor secondary e2e</title>
+  <base href="../../pylightcharts/js/">
+  <link rel="stylesheet" href="./desk.css">
+  <style>
+    html, body { margin: 0; padding: 0; background: #111; color: #ddd; }
+    #host { width: 1100px; height: 640px; display: flex; }
+    #result { display: block; padding: 8px; white-space: pre-wrap; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div id="host"></div>
+  <pre id="result">RESULT_ERROR:PENDING</pre>
+  <script>
+    window.__e2eLog = [];
+    window.addEventListener('error', (e) => {
+      window.__e2eLog.push('UNCAUGHT:' + (e.message || 'error'));
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      window.__e2eLog.push('REJECT:' + String(e.reason));
+    });
+  </script>
+  <script src="./desk-editor.js?v=e2e"></script>
+  <script src="./desk-editor-panel.js?v=e2e"></script>
+  <script>
+  (function () {
+    const log = window.__e2eLog;
+    const out = document.getElementById('result');
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const rootPath = 'C:/e2e';
+    const demoPath = 'C:/e2e/demo.py';
+    const draftPath = 'C:/e2e/draft.py';
+    const fileUri = (path) => 'file:///' + String(path).replace(/\\/g, '/');
+
+    window.DeskEditorLsp = {
+      createClient: () => ({ mock: true }),
+      extensions: () => [],
+      request: async () => null,
+      formatDocument: () => {},
+    };
+    const originalMount = window.DeskCodeEditor.mount;
+    window.DeskCodeEditor.mount = function (spec) {
+      const handle = originalMount(spec);
+      handle.getDiagnostics = () => [];
+      return handle;
+    };
+
+    const Panel = window.DeskEditorPanelBundle.EditorPanel;
+    const commands = [];
+    let panelRef = null;
+    const errors = [];
+
+    function makePanel() {
+      const panel = new Panel({
+        theme: 'dark',
+        variant: 'desk',
+        lsp: () => ({ url: 'ws://mock', root: rootPath }),
+        onCommand: (cmd, payload) => {
+          commands.push({ cmd, payload });
+          if (cmd === 'explorer_list') {
+            panel.setExplorer({
+              ok: true, root: rootPath, path: rootPath,
+              items: [
+                { name: 'demo.py', path: demoPath, dir: false, py: true, text: true },
+                { name: 'draft.py', path: draftPath, dir: false, py: true, text: true },
+              ],
+            });
+          } else if (cmd === 'pi_status') {
+            setTimeout(() => panel.piOnPatch({
+              type: 'pi_status', installed: true, ok: true,
+              version: '1.4.0', piVersion: '1.5.1',
+            }), 0);
+          } else if (cmd === 'pi_sessions') {
+            setTimeout(() => panel.piOnPatch({
+              type: 'pi_sessions',
+              dir: rootPath,
+              items: [
+                { id: 'sess-1', title: 'Backtest Session',
+                  updated: 1766500000, count: 3, preview: 'first question' },
+                { id: 'sess-2', title: 'Indicator Session',
+                  updated: 1766400000, count: 1, preview: 'second question' },
+              ],
+            }), 0);
+          } else if (cmd === 'pi_models') {
+            setTimeout(() => panel.piOnPatch({
+              type: 'pi_models', active: { model: 'mock-model' },
+              items: [{ id: 'mock-model', label: 'mock-model' }],
+            }), 0);
+          } else if (cmd === 'pi_new_session') {
+            setTimeout(() => panel.piOnPatch({
+              type: 'pi_session',
+              session: { id: 'sess-new', title: 'New PI Chat', messages: [] },
+            }), 0);
+          } else if (cmd === 'editor_save') {
+            panel.markSaved(payload.path, payload.text);
+            panel.setFormatted(payload.path, payload.text, 'save');
+          } else if (cmd === 'checkpoint_list') {
+            setTimeout(() => panel.setCheckpoints({
+              items: [{
+                id: 'cp-1', ts: 1766500000, source: 'editor',
+                tool: 'editor_save', summary: 'checkpoint test',
+              }],
+            }), 0);
+          } else if (cmd === 'checkpoint_diff') {
+            setTimeout(() => panel.applyCheckpointDiff({
+              id: 'cp-1', path: demoPath,
+              before: 'import os\nx = 1\n', after: 'import os\nx = 2\n',
+              source: 'editor', tool: 'editor_save', summary: 'checkpoint test',
+            }), 0);
+          } else if (cmd === 'checkpoint_restore') {
+            setTimeout(() => panel.applyCheckpointRestored({
+              path: demoPath, text: 'import os\nx = 1\n', deleted: false,
+            }), 0);
+          } else if (cmd === 'editor_drafts') {
+            if (String(payload && payload.action) === 'list') {
+              setTimeout(() => panel.setDrafts({
+                action: 'list',
+                items: [{ path: draftPath, name: 'draft.py', preview: 'draft preview' }],
+              }), 0);
+            }
+          }
+          return undefined;
+        },
+        onToast: () => {},
+      });
+      panel.element.style.width = '1100px';
+      panel.element.style.height = '640px';
+      document.getElementById('host').appendChild(panel.element);
+      panel.show();
+      return panel;
+    }
+
+    async function waitFor(predicate, rounds = 50, step = 50) {
+      for (let i = 0; i < rounds; i += 1) {
+        if (predicate()) return true;
+        await wait(step);
+      }
+      return false;
+    }
+
+    async function main() {
+      const panel = makePanel();
+      panelRef = panel;
+      panel.setFile({
+        ok: true, path: demoPath, name: 'demo.py', kind: 'file',
+        text: 'import os\nx = 1\n', mtime: 1,
+      });
+      await waitFor(() => !!document.querySelector('.cm-content'));
+      log.push('mount:' + !!document.querySelector('.cm-content'));
+
+      // ---- 1. 检查点：历史菜单 -> 查看差异 -> 回退 ----
+      const historyBtn = Array.from(document.querySelectorAll('.desk-editor-toolbar button'))
+        .find((b) => (b.textContent || '').includes('历史') || (b.title || '').includes('检查点'));
+      log.push('checkpoint.btn:' + !!historyBtn);
+      if (historyBtn) historyBtn.click();
+      const menuReady = await waitFor(() =>
+        Array.from(document.querySelectorAll('.desk-menu-item'))
+          .some((n) => (n.textContent || '').includes('checkpoint test')));
+      log.push('checkpoint.menu:' + menuReady);
+      const cpItem = Array.from(document.querySelectorAll('.desk-menu-item'))
+        .find((n) => (n.textContent || '').includes('checkpoint test'));
+      if (cpItem) cpItem.click();
+      const diffReady = await waitFor(() =>
+        !!document.querySelector('.desk-diff-banner'));
+      log.push('checkpoint.diffBanner:' + diffReady);
+      log.push('checkpoint.diffText:' + !!document.querySelector('.desk-diff-banner'));
+      const restoreBtn = document.querySelector('.desk-diff-banner .desk-diff-btn.danger');
+      if (restoreBtn) restoreBtn.click();
+      const restored = await waitFor(() =>
+        (document.querySelector('.desk-editor-status')?.textContent || '')
+          .includes('已回退到检查点'));
+      log.push('checkpoint.restored:' + restored);
+
+      // ---- 2. 草稿横幅：恢复提示 -> 丢弃草稿 ----
+      panel.setFile({
+        ok: true, path: draftPath, name: 'draft.py', kind: 'file',
+        text: 'disk = 1\n',
+        draft: { text: 'draft = 2\n', updated: 1766500000 },
+      });
+      const draftReady = await waitFor(() =>
+        !!document.querySelector('.desk-diff-banner.draft'));
+      log.push('draft.banner:' + draftReady);
+      const draftText = document.querySelector('.desk-diff-banner.draft')?.textContent || '';
+      log.push('draft.text:' + (draftText.includes('草稿') && draftText.includes('尚未写入')));
+      const discardBtn = document.querySelector('.desk-diff-banner.draft .desk-diff-btn.danger');
+      if (discardBtn) discardBtn.click();
+      await wait(100);
+      log.push('draft.discarded:' + !document.querySelector('.desk-diff-banner.draft'));
+
+      // ---- 3. 冲突横幅：使用磁盘版本 ----
+      panel.setFile({
+        ok: true, path: demoPath, name: 'demo.py', kind: 'file',
+        text: 'import os\nx = 1\n', mtime: 1,
+      });
+      await wait(100);
+      panel.applyConflict({
+        path: demoPath, disk_text: 'import os\nx = 99\n', disk_mtime: 2,
+      });
+      const conflictReady = await waitFor(() =>
+        !!document.querySelector('.desk-diff-banner.conflict'));
+      log.push('conflict.banner:' + conflictReady);
+      const conflictText = document.querySelector('.desk-diff-banner.conflict')?.textContent || '';
+      log.push('conflict.buttons:' + (conflictText.includes('保留我的') || conflictText.includes('使用磁盘')));
+      const useDiskBtn = Array.from(document.querySelectorAll('.desk-diff-banner.conflict .desk-diff-btn'))
+        .find((b) => (b.textContent || '').includes('使用磁盘') || (b.textContent || '').includes('Use Disk'));
+      if (useDiskBtn) useDiskBtn.click();
+      await wait(120);
+      log.push('conflict.useDisk:' + !document.querySelector('.desk-diff-banner.conflict'));
+
+      // ---- 4. PI 会话面板：开关 -> 列表 -> 搜索 -> 打开会话 / 新建 ----
+      const piBtn = document.querySelector('.desk-pi-toggle');
+      log.push('pi.btn:' + !!piBtn);
+      const piEnabled = await waitFor(() => piBtn && !piBtn.disabled);
+      log.push('pi.enabled:' + piEnabled);
+      if (piBtn) piBtn.click();
+      const sessionsReady = await waitFor(() =>
+        !!document.querySelector('.desk-pi-item'));
+      log.push('pi.sessions:' + sessionsReady);
+      const side = document.querySelector('.desk-pi-side');
+      log.push('pi.sideVisible:' + !!(side && side.style.display !== 'none'));
+      log.push('pi.search:' + !!document.querySelector('.desk-pi-search'));
+      const searchInput = document.querySelector('.desk-pi-search');
+      if (searchInput) {
+        searchInput.value = 'Backtest';
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(60);
+        log.push('pi.searchFilter:' + (document.querySelectorAll('.desk-pi-item').length === 1));
+        searchInput.value = '';
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(60);
+      }
+      const firstItem = document.querySelector('.desk-pi-item');
+      if (firstItem) firstItem.click();
+      const chatReady = await waitFor(() =>
+        !!document.querySelector('.desk-pi-chat, .desk-pi-composer'), 80, 50);
+      log.push('pi.chatOpened:' + chatReady);
+      log.push('pi.tab:' + !!document.querySelector('.desk-pi-tab'));
+      // 新建会话按钮（＋）→ mock 返回 pi_session
+      const addBtn = side && side.querySelector('.desk-pi-side-head .desk-editor-btn');
+      if (addBtn) addBtn.click();
+      const newTab = await waitFor(() => {
+        const tabs = Array.from(document.querySelectorAll('.desk-editor-tab'))
+          .map((n) => n.textContent || '');
+        return tabs.some((t) => t.includes('New PI Chat'));
+      });
+      log.push('pi.newSession:' + newTab);
+
+      panel.destroy?.();
+      const failed = log.some((line) =>
+        String(line).startsWith('UNCAUGHT:') || String(line).startsWith('REJECT:')
+        || /:(false|0)$/.test(String(line)));
+      const expected = log.includes('checkpoint.menu:true')
+        && log.includes('checkpoint.diffBanner:true')
+        && log.includes('checkpoint.restored:true')
+        && log.includes('draft.banner:true')
+        && log.includes('draft.discarded:true')
+        && log.includes('conflict.banner:true')
+        && log.includes('conflict.useDisk:true')
+        && log.includes('pi.sessions:true')
+        && log.includes('pi.chatOpened:true')
+        && log.includes('pi.newSession:true');
+      out.textContent = (!failed && expected ? 'RESULT_OK:' : 'RESULT_ERROR:')
+        + log.join('|');
+    }
+    main().catch((error) => {
+      out.textContent = 'RESULT_ERROR:' + String(error && error.stack || error);
+    });
+  })();
+  </script>
+</body>
+</html>

@@ -48,7 +48,7 @@ plotly>=6.4.0
 PyQt6>=6.11.0
 PyQt6-WebEngine>=6.11.0
 PyQt6-Fluent-Widgets>=1.11.1
-pylightcharts>=0.2.5
+pylightcharts>=0.2.6
 
 # ------------------------------
 # 实盘对接（天勤 TQSDK）

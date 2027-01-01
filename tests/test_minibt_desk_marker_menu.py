@@ -18,7 +18,10 @@ def test_both_chart_pages_open_marker_menu_instead_of_dialog():
         source = _read(f'jslib/src/desk/{name}')
         assert 'openMarkerDialog(button' not in source
         assert 'this._openMarkerToolsMenu(this.activeCell, anchor)' in source
-        assert "this._openMarkerToolsMenu(index, anchor)" in source
+        # 2027-01-02：K 线信息「更多」菜单里的「添加标记」入口删除
+        # （左侧栏画线工具已有该入口，避免重复）✓
+        assert "label: '添加标记'" not in source
+        assert 'this._openMarkerToolsMenu(index, anchor)' not in source
         assert 'openMarkerMenu(anchor, {' in source
         assert "onKlineMarker: () => openMarkerDialog(anchor" in source
         assert 'onAnnotation: (pick) => {' in source

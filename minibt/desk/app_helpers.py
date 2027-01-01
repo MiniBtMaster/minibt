@@ -97,31 +97,39 @@ def _update_indicator_entry(selected, key: str, params: dict,
     return out, updated
 
 def _merge_indicator_entry(selected, key: str, params: dict,
-                           overlay=None) -> list:
+                           overlay=None, uid: str = '') -> list:
     """把一个指标**作为新实例**加入列表（同参数也允许重复 ✓）
 
     设置页改参数走 `_update_indicator_entry()`，不会走这里；
     这样点两次同一个指标 = 两根线，之后可以在 ⚙ 里各自改参数 ✓
+
+    ``uid``：恢复布局 / 工作区时保留原图表里的实例编号（`#2` / `#3`）；
+    同名同参数的多实例必须按原编号各自恢复，不能再按基础 key 去重 ✓
     """
     key = str(key or '')
     params = dict(params or {})
     out = [dict(item) for item in (selected or [])]
-    base = key
-    uids = []
-    same_base = False
-    for item in out:
-        if not _same_indicator_key(item.get('key'), key):
-            continue
-        same_base = True
-        _base, uid = _indicator_split(item.get('key'))
-        if uid.isdigit():
-            uids.append(int(uid))
-    if uids:
-        entry_key = f'{base}#{max(uids) + 1}'
-    elif same_base:
-        entry_key = f'{base}#2'
+    key_base, key_uid = _indicator_split(key)
+    base = key_base
+    explicit_uid = str(uid or key_uid or '').strip()
+    if explicit_uid:
+        entry_key = f'{base}#{explicit_uid}'
     else:
-        entry_key = key
+        uids = []
+        same_base = False
+        for item in out:
+            if not _same_indicator_key(item.get('key'), base):
+                continue
+            same_base = True
+            _base, item_uid = _indicator_split(item.get('key'))
+            if item_uid.isdigit():
+                uids.append(int(item_uid))
+        if uids:
+            entry_key = f'{base}#{max(uids) + 1}'
+        elif same_base:
+            entry_key = f'{base}#2'
+        else:
+            entry_key = base
     entry = {'key': entry_key, 'params': params}
     if overlay is not None:
         entry['overlay'] = bool(overlay)

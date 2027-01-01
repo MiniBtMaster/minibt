@@ -146,8 +146,9 @@ def test_cell0_items_follow_own_contract_not_largest_group():
     # 单图（没有 layout）→ 保持原行为（用 strategy_items）✓
     single = dict(info)
     single.pop('layout')
-    assert desk._cell0_strategy_items(single, 'DCE.pp2701') == info[
-        'strategy_items']
+    assert [item['label'] for item in
+            desk._cell0_strategy_items(single, 'DCE.pp2701')] == [
+                'zscores(pp)', 'extra']
 
     # 多布局但格 0 的合约不属于这套策略 → 不画策略线 ✓
     other = dict(info)

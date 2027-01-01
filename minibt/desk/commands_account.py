@@ -713,18 +713,6 @@ class AccountCommands:
     # `page` 为空 → 直接返回 `self.tabs[symbol]`（兼容旧前端 / 测试 / 脚本）✓
     _page_infos: dict[str, dict] = {}  # noqa: RUF012
 
-    #: 写进页级 dict 的字段（其余字段走 symbol 级 fallback ✓）
-    _PAGE_KEYS = frozenset({
-        'strategy', 'strategy_items', 'strategy_runner', 'strategy_groups',
-        'strategy_contracts', 'strategy_config', 'layout',
-        '_strat_job', '_strat_stamp', '_strat_at', '_strat_bar',
-        '_strat_idle', '_strat_error', '_strat_error_shown',
-        '_strat_error_at', '_strat_error_last', '_strat_frames',
-        '_strat_frame_cache', '_cell_items', '_cell_pending', '_cell_strategy',
-        '_ind_bar', '_ind_at', '_ind_cache',
-        'research_layers', '_research_notified',
-    })
-
     class _PageInfo(dict):
         """页级状态：**本页写的字段优先**，缺的读 symbol 级（行情 / 指标共享）✓
 
@@ -740,9 +728,32 @@ class AccountCommands:
             '_strat_job', '_strat_stamp', '_strat_at', '_strat_bar',
             '_strat_idle', '_strat_error', '_strat_error_shown',
             '_strat_error_at', '_strat_error_last', '_strat_frames',
-            '_strat_frame_cache', '_cell_items', '_cell_pending',
-            '_cell_strategy', '_ind_bar',
-            '_ind_at', '_ind_cache',
+            '_strat_frame_cache', '_strat_live_gen', '_strat_live_seq',
+            # ★ 第 54 轮：多页多格的布局 / 缓存 / 脏标记全部按页隔离。
+            #   这些字段以前缺在 PAGE_KEYS 里 → `_PageInfo.setdefault` 会
+            #   回退拿到合约级的同一个 dict，page2 写 `_cell_ind_dirty` 会改到
+            #   规范页，`_cell_state` / `_cell_full_items` 也会串增量基线 ✗
+            '_cell_items', '_cell_pending', '_cell_strategy',
+            '_cell_state', '_cell_frames', '_cell_ind_at', '_cell_ind_dirty',
+            '_cell_feed_ver', '_cell_cheap_state', '_cell_checked_at',
+            '_cell_full_items', '_cell_ind_key', '_cell_prefetch_memo',
+            '_frame_incomplete_at',
+            # ★ 第 56 轮：换周期等待标记按页隔离（否则第 2 页切格周期
+            #   会读到/清掉规范页的 `_cycle_wait`，看门狗互相误杀 ✗）
+            '_cycle_wait',
+            # ★ 第 63 轮：非规范页 cell0 页级刷新 —— K 线指纹 / 节流 / 缓存
+            #   全部按页隔离，避免写到规范页或读到规范页旧基线 ✗
+            '_kline_frame_len', '_kline_bars_len', '_kline_first_time',
+            '_kline_time', '_kline_close', '_kline_high', '_kline_low',
+            '_kline_at', '_kline_checked_at', '_kline_feed_ver',
+            '_kline_cheap_state', '_last_frame',
+            '_last_closed_time', '_last_bar_change_from', '_last_closed_at',
+            '_ind_bar', '_ind_at', '_ind_cache', '_ind_full_items',
+            '_ind_full_symbol',
+            '_ind_add_busy',
+            '_pending_strategy_payload',
+            # ★ 第 60 轮：行情版本未变拍暂存策略补丁的合并保持标记按页隔离
+            '_ind_defer_hold',
             'research_layers', '_research_notified',
         })
 
@@ -819,8 +830,13 @@ class AccountCommands:
         def copy(self):
             return {key: self[key] for key in self}
 
+    #: 写进页级 dict 的字段（其余字段走 symbol 级 fallback ✓）
+    #: 单一来源 = `_PageInfo.PAGE_KEYS`，避免两份名单漂移 ✓
+    _PAGE_KEYS = _PageInfo.PAGE_KEYS
+
     def _account_patch(self, symbol: str = '',
-                       page: str = '') -> dict[str, Any]:
+                       page: str = '', *,
+                       tables_ttl: float = 0.0) -> dict[str, Any]:
         """当前页 / 指定合约的账户补丁（**带 page + cell** ✓）
 
         多布局里每格账户可以不同（期货格 kq / 股票格 futu）→ 补丁必须说清
@@ -838,10 +854,26 @@ class AccountCommands:
             symbol = symbol or next(iter(self.tabs), '')
             page = (self._replay_page_for(symbol) if self.is_replaying(symbol)
                     else f'chart:{symbol}')
-        focus = (getattr(self, '_focus_symbols', {}) or {}).get(page) or symbol
-        cell = self._cell_index_of(page, focus)
+        # ★ 第 62 轮：回放页锁定本地模拟账户 —— 不管当前焦点格/推送带的
+        #   symbol 是哪一个合约，都按**这一页正在回放的合约**取回放账户。
+        #   以前 focus 取了别的格（左右布局点过另一格）→ 不是 replay symbol
+        #   → 偶尔取到快期模拟 10,195,284.62，和本地模拟 1,000,000 来回闪 ✗
+        page_symbol = self._page_symbol(page) if page else ''
+        replay_symbol = page_symbol if (
+            page_symbol and self.is_replaying(page_symbol)) else ''
+        focus_now = (
+            (getattr(self, '_focus_symbols', {}) or {}).get(page) or symbol)
+        focus = replay_symbol or focus_now
+        # ★ 第 70 轮：回放补丁的 `cell` 要跟当前焦点格走（左右布局 cell1 回放
+        #   时仍写 cell=0 → 前端多格路由丢弃补丁，退出回放后账户卡停在旧值 ✗）✓
+        cell = self._cell_index_of(
+            page, focus_now if replay_symbol else focus)
         key = self.account_key_for(f'{page}#{cell}')
-        payload = self.account_payload(symbol=focus, key=key)
+        if tables_ttl:
+            payload = self.account_payload(
+                symbol=focus, key=key, tables_ttl=tables_ttl)
+        else:
+            payload = self.account_payload(symbol=focus, key=key)
         if not getattr(self, 'offline', False):
             try:
                 marker = f'{page}#{cell}'
@@ -940,17 +972,32 @@ class AccountCommands:
         cell = self._cell_index_of(page, symbol)
         key = self.account_key_for(f'{page}#{cell}')
         try:
-            account = self.account_payload(symbol=symbol, key=key)
-            account['symbol'] = symbol
+            # ★ 第 70 轮：回放页锁定本地模拟账户 —— 以前这里直接按格合约
+            #   `account_payload(symbol=DCE.pp2702)`，不是正在回放的页主合约
+            #   → 后端回出快期模拟补丁（前端虽丢弃，但后端补丁流仍泄漏，
+            #   实机探针第 1 拍即捕获）✗
+            page_symbol = self._page_symbol(page)
+            if page_symbol and self.is_replaying(page_symbol):
+                account = self.replay_account_payload(page_symbol)
+                account['symbol'] = page_symbol
+            else:
+                account = self.account_payload(symbol=symbol, key=key)
+                account['symbol'] = symbol
             account['page'] = page
             account['cell'] = int(cell)
             self.push(account)
         except Exception:                                        # noqa: BLE001
             ...
-        kind = self.account_kind_payload()
-        kind['page'] = page
-        kind['cell'] = int(cell)
-        kind['active'] = key
+        # ★ 第 70 轮：回放页的账户目录也必须锁定本地模拟（以前这里仍推
+        #   快期模拟目录 active=kq/replay=false，实机探针捕获）✓
+        if page_symbol and self.is_replaying(page_symbol):
+            kind = self.replay_account_kind_payload(page_symbol, page)
+            kind['cell'] = int(cell)
+        else:
+            kind = self.account_kind_payload()
+            kind['page'] = page
+            kind['cell'] = int(cell)
+            kind['active'] = key
         self.push(kind)
         state = self.trading_state(symbol)
         state['page'] = page
@@ -1100,7 +1147,7 @@ class AccountCommands:
         return self.accounts
 
     def account_payload(self, limit: int = 100, symbol: str = '',
-                        key: str = ''):
+                        key: str = '', *, tables_ttl: float = 0.0):
         """账户 / 持仓 / 委托 / 成交（跟**看盘 tab 的合约**走 ✓）
 
         以前没有 `symbol` → `AccountView.api()` 用报价页筛选：
@@ -1125,9 +1172,15 @@ class AccountCommands:
         if view is None:
             return {'type': 'account', 'empty': True}
         try:
-            return view.payload(limit, symbol,
-                                key or self.account_key_for(
-                                    f'chart:{symbol}' if symbol else ''))
+            account_key = key or self.account_key_for(
+                f'chart:{symbol}' if symbol else '')
+            if tables_ttl:
+                try:
+                    return view.payload(limit, symbol, account_key,
+                                        tables_ttl=tables_ttl)
+                except TypeError:
+                    return view.payload(limit, symbol, account_key)
+            return view.payload(limit, symbol, account_key)
         except Exception as error:                               # noqa: BLE001
             print(f'[desk] 账户数据失败: {error!r}')
             return {'type': 'account', 'empty': True}

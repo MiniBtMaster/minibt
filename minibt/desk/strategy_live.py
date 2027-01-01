@@ -17,6 +17,7 @@ desk 原来的「加到图表」只是*图上回放*（`strategy_runner.replay`�
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys as _sys
@@ -73,6 +74,10 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
+#: 子进程 → 父进程的计数行前缀（`live_runner` 每拍输出，父进程解析不刷日志）
+_STATS_PREFIX = '@@MINIBT_LIVE_STATS@@'
+
+
 class StrategyLive:
     """一个策略文件的实盘线程（**可以同时跑多个**：每个文件一个 ✓）
 
@@ -126,11 +131,23 @@ class StrategyLive:
         self._bars = 0
         #: `next` 被**调用**的次数（含被门控挡掉的，用于排查 ✓）
         self._calls = 0
+        #: 正在异步停止（子进程 terminate 后由后台 reaper 收尾）✓
+        self._stopping = False
+        self._notified_error = ''
 
     # ------------------------------------------------------------ 状态
     @property
     def running(self) -> bool:
-        return bool(self.thread and self.thread.is_alive())
+        # 用户点了停止（stop_flag 已置）→ 立即视为「不在运行」，
+        # 不等子进程退出（退出清理在后台 reaper / _run 线程里做 ✓）
+        return bool(self.thread and self.thread.is_alive()
+                    and not self.stop_flag.is_set())
+
+    @property
+    def stopping(self) -> bool:
+        """是否正在异步停止上一个子进程（防止重复 start → 双进程下单）✓"""
+        return bool(self._stopping and self.thread
+                    and self.thread.is_alive())
 
     def status(self) -> dict[str, Any]:
         proc = self._proc
@@ -144,15 +161,21 @@ class StrategyLive:
             'retry': bool(self.retry),
             'restarts': int(self.restarts),
             'error': self.error,
+            'stopping': bool(self.stopping),
             'account': self.account_label,
             'account_real': bool(self.account_real),
             'seconds': round(time.monotonic() - self.started_at, 1)
             if self.started_at else 0,
+            'calls': int(self._calls),
+            'bars': int(self._bars),
         }
 
     # ------------------------------------------------------------ 开/关
     def start(self) -> dict[str, Any]:
         if self.running:
+            return self.status()
+        if self.stopping:
+            self.error = '正在停止上一个实盘进程，请稍候再启动'
             return self.status()
         if not self.file or not os.path.isfile(self.file):
             self.error = f'策略文件不存在：{self.file}'
@@ -226,6 +249,8 @@ class StrategyLive:
         except Exception:                                    # noqa
             pass
         self.stop_flag.clear()
+        self._stopping = False
+        self._notified_error = ''
         self.error = ''
         self.started_at = time.monotonic()
         self.thread = threading.Thread(target=self._run, daemon=True,
@@ -234,16 +259,117 @@ class StrategyLive:
         return self.status()
 
     def stop(self) -> dict[str, Any]:
+        """**非阻塞**停止：置停止标志 + terminate；等待/收尾放后台 ✓
+
+        以前在命令处理（GUI 主线程）里同步 `proc.wait(3s) + thread.join(3s)`
+        → 停策略 / 关页面时界面会卡住最多 6 秒（多个策略逐个叠加）。
+        现在主线程只做 terminate（立即返回），进程退出由 reaper 线程收尾；
+        关闭程序走 `stop_wait()` 确保子进程确实结束 ✓
+        """
+        return self._stop(wait=False)
+
+    def stop_wait(self, timeout: float = 3.0) -> dict[str, Any]:
+        """阻塞版停止（程序关闭 / 切账户重启用；超时后强杀并返回）✓"""
+        return self._stop(wait=True, timeout=timeout)
+
+    def _stop(self, *, wait: bool = False,
+              timeout: float = 3.0) -> dict[str, Any]:
         self.stop_flag.set()          # 先置标志：不再接收日志 / 不再推进 ✓
-        self._kill()                  # ★ 结束子进程（进程级，一定停得掉 ✓）
-        if self.thread is not None:
-            self.thread.join(timeout=3.0)
-        self.thread = None
-        self._bt = None
-        self._release_lock()
+        self._stopping = True
+        proc = self._proc
+        thread = self.thread
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except Exception:                                    # noqa: BLE001
+                ...
+        if wait:
+            self._finish_stop(proc, thread, timeout=timeout)
+        elif ((thread is not None and thread.is_alive())
+              or (proc is not None and proc.poll() is None)):
+            # 别在 GUI 主线程等：后台线程负责 wait/kill + join ✓
+            threading.Thread(
+                target=self._reap_stop, args=(proc, thread),
+                name='desk-strategy-live-stop', daemon=True).start()
+        else:
+            self._stopping = False
+            self.thread = None
+            self._proc = None
+            self._bt = None
+            self._release_lock()
         self._log(f'已停止（不再下单 ✓）｜next 调用 {self._calls} 次、'
                   f'实际执行 {self._bars} 次')
         return self.status()
+
+    def _finish_stop(self, proc, thread, *, timeout: float = 3.0) -> None:
+        # 先让 `_run_once` 线程自己收尾（它负责 wait/日志/on_change），
+        # 避免两个线程同时对同一个 Popen 调 `wait()` 触发 ChildProcessError ✓
+        if (thread is not None and thread.is_alive()
+                and thread is not threading.current_thread()):
+            try:
+                thread.join(timeout=max(0.1, float(timeout)))
+            except Exception:                                    # noqa: BLE001
+                ...
+        if (proc is not None and proc.poll() is None
+                and (thread is None or not thread.is_alive())):
+            try:
+                proc.wait(timeout=1.0)
+            except Exception:                                    # noqa: BLE001
+                ...
+        if thread is not None and thread.is_alive():
+            # 线程卡住（tqsdk close 不返回）→ 强杀子进程再等一小会儿
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.kill()
+                except Exception:                                # noqa: BLE001
+                    ...
+            try:
+                thread.join(timeout=1.0)
+            except Exception:                                    # noqa: BLE001
+                ...
+        alive = bool(thread is not None and thread.is_alive())
+        self._stopping = alive
+        if not alive:
+            self.thread = None
+            self._proc = None
+            self._bt = None
+            self._release_lock()
+
+    def _reap_stop(self, proc, thread) -> None:
+        """后台收尾：等 `_run_once` 线程退出；超时强杀子进程，不阻塞 GUI ✓"""
+        try:
+            if (thread is not None and thread.is_alive()
+                    and thread is not threading.current_thread()):
+                try:
+                    thread.join(timeout=2.0)
+                except Exception:                                # noqa: BLE001
+                    ...
+            if (proc is not None and proc.poll() is None
+                    and (thread is None or not thread.is_alive())):
+                try:
+                    proc.wait(timeout=0.5)
+                except Exception:                                # noqa: BLE001
+                    ...
+            if thread is not None and thread.is_alive():
+                if proc is not None and proc.poll() is None:
+                    try:
+                        proc.kill()
+                    except Exception:                            # noqa: BLE001
+                        ...
+                try:
+                    thread.join(timeout=1.0)
+                except Exception:                                # noqa: BLE001
+                    ...
+            alive = bool(thread is not None and thread.is_alive())
+            self._stopping = alive
+            if not alive:
+                if self.thread is thread:
+                    self.thread = None
+                self._proc = None
+                self._bt = None
+                self._release_lock()
+        except Exception:                                        # noqa: BLE001
+            ...
 
     def _release_lock(self) -> None:
         """释放单实例锁（只删自己的锁，避免误删别的 desk 进程 ✓）
@@ -295,6 +421,7 @@ class StrategyLive:
                         return
                     time.sleep(0.1)
         finally:
+            self._stopping = False
             # ★ 子进程自然退出 / 重启上限到 / 启动失败 → 锁都要清掉，
             #   否则下一次启动会被残留的 PID 锁挡住 ✓
             self._release_lock()
@@ -312,6 +439,7 @@ class StrategyLive:
 
     def _run_once(self) -> None:
         """起一次子进程（崩了由 `_run` 决定是否重启 ✓）"""
+        self.error = ''
         self._log(f'启动：{os.path.basename(self.file)}'
                   f'（天勤{"实盘" if self.real else "快期模拟"}'
                   f'{" · " + self.account_label if self.account_label else ""}）')
@@ -328,6 +456,13 @@ class StrategyLive:
         env['MINIBT_TQ_BROKER'] = self.broker
         env['MINIBT_TQ_ACCOUNT'] = self.account
         env['MINIBT_TQ_TRADE_PASSWORD'] = self.trade_password
+        # ★ 策略参数覆盖（编辑器 / Python API 传入）→ 子进程 addstrategy(params=)
+        if self.params:
+            try:
+                env['MINIBT_LIVE_PARAMS'] = json.dumps(
+                    self.params, ensure_ascii=False, default=str)
+            except Exception:                                # noqa: BLE001
+                ...
         cmd = [_sys.executable, '-u', '-m', 'minibt.desk.live_runner',
                '--file', self.file, '--account-index', str(child_index)]
         if self.real:
@@ -344,6 +479,17 @@ class StrategyLive:
             self._log(self.error, 'error')
             return
         self._log(f'子进程 PID {self._proc.pid} 已启动')
+        pending_lines: list[str] = []
+        flushed_at = time.monotonic()
+
+        def flush_lines() -> None:
+            nonlocal flushed_at
+            if not pending_lines:
+                return
+            self._emit_child_lines(pending_lines)
+            pending_lines.clear()
+            flushed_at = time.monotonic()
+
         try:
             assert self._proc.stdout is not None
             for line in self._proc.stdout:
@@ -352,11 +498,22 @@ class StrategyLive:
                     continue
                 if self.stop_flag.is_set():
                     break
-                self._log(text)
+                # ★ 子进程统计行（不刷到运行日志，只更新 stop 摘要 ✓）
+                if text.startswith(_STATS_PREFIX):
+                    self._apply_stats_line(text)
+                    continue
+                pending_lines.append(text)
+                now = time.monotonic()
+                if len(pending_lines) >= 32 or now - flushed_at >= 0.08:
+                    flush_lines()
+            flush_lines()
             self._proc.wait(timeout=5)
         except Exception as error:                               # noqa
-            self.error = f'{type(error).__name__}: {error}'
+            flush_lines()
+            if not self.stop_flag.is_set():
+                self.error = f'{type(error).__name__}: {error}'
         finally:
+            flush_lines()
             code = None
             try:
                 code = self._proc.poll() if self._proc else None
@@ -366,7 +523,31 @@ class StrategyLive:
             if self.stop_flag.is_set():
                 self._log('子进程已结束（不再下单 ✓）')
             else:
+                if code not in (0, None):
+                    self.error = f'子进程退出（code={code}）'
                 self._log(f'子进程退出（code={code}）', 'warning')
+
+    def _apply_stats_line(self, text: str) -> None:
+        try:
+            payload = json.loads(str(text or '')[len(_STATS_PREFIX):].strip())
+            if isinstance(payload, dict):
+                if 'calls' in payload:
+                    self._calls = max(0, int(payload.get('calls') or 0))
+                if 'executed' in payload:
+                    self._bars = max(0, int(payload.get('executed') or 0))
+        except Exception:                                        # noqa: BLE001
+            ...
+
+    def _emit_child_lines(self, lines: list[str]) -> None:
+        """合并子进程输出：高频 print 不逐行 push 补丁（避免主线程刷日志卡）✓"""
+        lines = [str(item) for item in (lines or []) if str(item or '').strip()]
+        if not lines:
+            return
+        if len(lines) > 16:
+            text = '\n'.join(lines[:16]) + f'\n…（其余 {len(lines) - 16} 行已合并）'
+        else:
+            text = '\n'.join(lines)
+        self._log(text)
 
     def _kill(self) -> None:
         """结束子进程（进程级，一定停得掉 ✓）"""

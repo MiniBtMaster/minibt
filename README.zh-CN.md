@@ -31,7 +31,7 @@
 
 <p align="center"><img src="docs/assets/desk-home.png" alt="minibt desk 离线工作区"></p>
 
-> 截图：`minibt desk --offline`（v1.4.1，Windows，内置 `l2609_60` 示例数据）。
+> 截图：`minibt desk --offline`（v1.4.2，Windows，内置 `l2609_60` 示例数据）。
 > 内置 CSV（`sample_btc_daily`、`sample_eth_daily`、`sample_spy_daily` 与期货样例）全部是**合成演示数据**，不是真实行情。
 
 ## 开放设计

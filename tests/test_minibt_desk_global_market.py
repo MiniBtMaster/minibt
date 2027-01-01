@@ -926,3 +926,38 @@ def test_cycle_alert_uses_ensure_klines(monkeypatch):
                         lambda symbol, cycle, length, timeout=3.0: frame)
     got = desk._alert_series_frame('GLOBAL.SPX', 86400)
     assert got is not None and len(got) == 2
+
+
+def test_background_logging_survives_closed_stdout(monkeypatch):
+    """关窗时 stdout 已关闭：后台行情线程不能因 print 再抛异常退出 ✓
+
+    用户 2026-12-28 实测：网络超时 → `_note_error` → `_warn` 里 print
+    抛 `ValueError: I/O operation on closed file`，异常逃到 `_loop` 的
+    print 又抛一次，`desk-global` 线程带 Traceback 死掉。
+    """
+    import io
+    import sys
+
+    class _Closed(io.StringIO):
+        def write(self, _value):
+            raise ValueError('I/O operation on closed file')
+
+        def flush(self):
+            raise ValueError('I/O operation on closed file')
+
+    feed = gm.GlobalFeed(offline=True)
+    feed._offline = False
+    monkeypatch.setattr(sys, 'stdout', _Closed())
+    # 网络超时 → _note_error → _warn：不抛异常 ✓
+    feed._note_error('spark:^AEX', gm.GlobalHttpError(0, 'u', 'timed out'))
+    assert feed._status.get('ok') is False
+    # _loop 捕获步进异常后的日志同样不能抛异常 / 杀死线程 ✓
+    def boom():
+        feed._stop.set()
+        feed._wake.set()
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(feed, '_step', boom)
+    feed._loop()
+    assert 'boom' in str(feed._status.get('error'))
+    feed.close()

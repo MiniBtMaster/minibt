@@ -30,11 +30,223 @@ class SearchCommands:
             ...
         return rows
 
+    def _crypto_catalog_rows(self) -> list[dict]:
+        """当前已启用加密行情的全部合约（只读本地清单 / 缓存，不联网 ✓）
+
+        全市场索引可能是加密登录之前建的（或建索引时 `feeds` 里还没有
+        crypto）→ 搜索时现场合并当前 crypto feed 的合约，保证币安现货 /
+        合约等品种一定搜得到（商品搜索 / 键盘精灵共用 ✓）。
+        """
+        from . import symbol_index as _index
+        feeds: list[Any] = []
+        for item in [getattr(self, 'cryptos', None),
+                     *(getattr(self, 'feeds', None) or [])]:
+            if item is None or getattr(item, 'kind', '') != 'crypto':
+                continue
+            if any(item is seen for seen in feeds):
+                continue
+            feeds.append(item)
+        rows: list[dict] = []
+        seen: set[str] = set()
+        for feed in feeds:
+            try:
+                if not feed.available():
+                    continue
+            except Exception:                                    # noqa: BLE001
+                continue
+            for kind in _index.CRYPTO_CLASSES:
+                try:
+                    pairs = list(feed.exchanges(kind) or [])
+                except Exception:                                # noqa: BLE001
+                    pairs = []
+                for exchange, label in pairs:
+                    try:
+                        names = list(feed.contracts(kind, exchange) or [])
+                    except Exception:                            # noqa: BLE001
+                        names = []
+                    for symbol in names:
+                        symbol = str(symbol or '').strip()
+                        if not symbol or symbol in seen:
+                            continue
+                        seen.add(symbol)
+                        try:
+                            name = str(feed.name_of(symbol) or '')
+                        except Exception:                        # noqa: BLE001
+                            name = ''
+                        if not name:
+                            try:
+                                from .crypto import symbols as _cs
+                                _head, native, market = _cs.split_symbol(
+                                    symbol)
+                                name = _cs.display_name(native, market)
+                            except Exception:                    # noqa: BLE001
+                                name = ''
+                        rows.append({
+                            'symbol': symbol, 'name': name,
+                            'exchange': str(exchange or ''),
+                            'type': kind,
+                            'market': str(label or ''),
+                            'type_label': _index.TYPE_LABELS.get(kind, kind),
+                        })
+        return rows
+
+    def _live_market_rows(self, rows: list[dict]) -> list[dict]:
+        """索引没覆盖到的**当前可用行情源**合约（期货/股票/MT5/IB）✓
+
+        全市场索引只登记天勤/CTP、富途、加密三类；指数旧 / 刚登录时
+        搜索现场补当前 feed 的本地合约清单，保证所有已接入接口都搜得到。
+        """
+        from . import symbol_index as _index
+        from . import symbols as _symbols
+        feeds: list[Any] = []
+        for item in list(getattr(self, 'feeds', None) or []):
+            if item is not None and not any(item is seen for seen in feeds):
+                feeds.append(item)
+
+        def ok(item) -> bool:
+            try:
+                return bool(getattr(item, 'available', lambda: False)())
+            except Exception:                                    # noqa: BLE001
+                return False
+
+        out: list[dict] = []
+        known = {str(row.get('symbol') or '') for row in rows}
+        have_types = {str(row.get('type') or '').upper() for row in rows}
+
+        def add(symbol, name, exchange, kind, market, label='') -> None:
+            symbol = str(symbol or '').strip()
+            if not symbol or symbol in known:
+                return
+            known.add(symbol)
+            out.append({
+                'symbol': symbol, 'name': str(name or ''),
+                'exchange': str(exchange or ''), 'type': kind,
+                'market': str(market or ''),
+                'type_label': str(label or
+                                  _index.TYPE_LABELS.get(kind, kind)),
+            })
+
+        # ---- 期货（天勤优先，其次 CTP）：索引里完全没有期货行时才补本地清单 ----
+        if not have_types & {'FUT', 'CONT_MAIN', 'INDEX'}:
+            futures = next((item for item in feeds
+                            if getattr(item, 'kind', '') == 'futures'
+                            and ok(item)), None)
+            if futures is None:
+                futures = next((item for item in feeds
+                                if getattr(item, 'kind', '') == 'ctp'
+                                and ok(item)), None)
+            if futures is not None:
+                for kind in _index.FUTURES_CLASSES:
+                    for exchange, label in (
+                            _symbols.DEFAULT_EXCHANGES.get(kind) or []):
+                        try:
+                            getter = getattr(futures, 'contracts_local', None)
+                            names = (getter(kind, exchange) if callable(getter)
+                                     else futures.contracts(kind, exchange)) or []
+                        except Exception:                        # noqa: BLE001
+                            names = []
+                        for symbol in names:
+                            try:
+                                name = futures.name_of(symbol)
+                            except Exception:                    # noqa: BLE001
+                                name = ''
+                            add(symbol, name, exchange, kind, label)
+
+        # ---- 股票：索引里没有股票行时，补当前富途本地清单 ----
+        if 'STOCK' not in have_types:
+            stocks = next((item for item in feeds
+                           if getattr(item, 'kind', '') == 'stocks'
+                           and ok(item)), None)
+            if stocks is not None:
+                for exchange, label in (
+                        _symbols.DEFAULT_EXCHANGES.get('STOCK') or []):
+                    try:
+                        items = stocks.stock_rows(exchange) or []
+                    except Exception:                            # noqa: BLE001
+                        items = []
+                    for item in items:
+                        add(str(item.get('symbol') or ''),
+                            str(item.get('name') or ''),
+                            exchange, 'STOCK', label)
+
+        # ---- MT5 / IB（全市场索引本来就不收录，连上就现场补 ✓）----
+        for feed in feeds:
+            kind = str(getattr(feed, 'kind', '') or '')
+            if kind == 'mt5' and ok(feed):
+                for exchange, label in feed.exchanges('MT5_CFD') or []:
+                    try:
+                        names = feed.contracts('MT5_CFD', exchange) or []
+                    except Exception:                            # noqa: BLE001
+                        names = []
+                    for symbol in names:
+                        try:
+                            name = feed.name_of(symbol)
+                        except Exception:                            # noqa: BLE001
+                            name = ''
+                        add(symbol, name, exchange, 'MT5_CFD', label)
+            elif kind == 'ib' and ok(feed):
+                for exchange, label in feed.exchanges('IB_FUT') or []:
+                    try:
+                        names = feed.contracts('IB_FUT', exchange) or []
+                    except Exception:                            # noqa: BLE001
+                        names = []
+                    for symbol in names:
+                        try:
+                            name = feed.name_of(symbol)
+                        except Exception:                            # noqa: BLE001
+                            name = ''
+                        add(symbol, name, exchange, 'IB_MKT', label)
+        return out
+
+    def _search_candidates(self) -> list[dict]:
+        """商品搜索 / 键盘精灵共用的全量候选 ✓
+
+        全市场索引 ∪ 缓存池 ∪ 全球 / 外汇静态目录 ∪ 当前加密行情合约
+        ∪ 当前可用行情源（期货 / 股票 / MT5 / IB）本地合约。
+        这样索引没建好、索引旧、或刚登录新行情源时也能搜到全部接口。
+        """
+        from . import symbol_index as _index
+        rows = list(self.symbol_index() or [])
+        rows.extend(self._live_market_rows(rows))
+        known = {str(row.get('symbol') or '') for row in rows}
+        extra_sets = [self.search_pool(), self._global_catalog_rows(),
+                      self._crypto_catalog_rows()]
+        for extra in extra_sets:
+            for item in extra:
+                symbol = str(item.get('symbol') or '').strip()
+                if not symbol or symbol in known:
+                    continue
+                known.add(symbol)
+                kind = str(item.get('type') or '')
+                rows.append({
+                    'symbol': symbol,
+                    'name': str(item.get('name') or ''),
+                    'exchange': str(item.get('exchange') or ''),
+                    'type': kind,
+                    'market': str(item.get('market') or ''),
+                    'type_label': str(item.get('type_label') or
+                                       _index.TYPE_LABELS.get(kind, kind)),
+                    # ★ 别名要带过来（全球 / 外汇的中文关键词）✓
+                    'keywords': str(item.get('keywords') or ''),
+                })
+        for row in rows:
+            if not str(row.get('type_label') or ''):
+                kind = str(row.get('type') or '')
+                row['type_label'] = _index.TYPE_LABELS.get(kind, kind)
+        # ★ 期货主力标记：只加元数据，绝不改 symbol 字符串 ✓
+        try:
+            mains = self.main_contract_symbols()
+        except Exception:                                        # noqa: BLE001
+            mains = set()
+        for row in rows:
+            row['main'] = bool(str(row.get('symbol') or '') in mains)
+        return rows
+
     def _on_symbol_search(self, payload) -> None:
         """输入框 → 匹配**全市场**合约（代码 / 名称，前缀优先 ✓）
 
         和 miniqt 的「商品代码搜索」一样：**不分当前报价页的类型/交易所**，
-        期货（FUT / 主连 / 指数）+ 股票（沪/深/港/美）一起搜 ✓
+        期货（FUT / 主连 / 指数）+ 股票（沪/深/港/美）+ 加密 + 全球一起搜 ✓
 
         第一次搜索时才建全市场索引（后台线程；不在 tick 里自动建 ✓）
         """
@@ -44,26 +256,8 @@ class SearchCommands:
 
         text = str(payload.get('text') or '').strip().lower()
         market = str(payload.get('market') or '')
-        rows = self.symbol_index()
+        rows = self._search_candidates()
         if rows:
-            # 索引 ∪ 缓存池（索引可能旧 / 缺新合约，缓存里看过的也要能搜到 ✓）
-            known = {row['symbol'] for row in rows}
-            for item in self.search_pool():
-                if item.get('symbol') and item['symbol'] not in known:
-                    rows = rows + [{'symbol': item['symbol'],
-                                    'name': item.get('name') or '',
-                                    'exchange': item.get('exchange') or '',
-                                    'type': item.get('type') or '',
-                                    'market': '', 'type_label': '',
-                                    # ★ 别名要带过来（全球 / 外汇的中文关键词）✓
-                                    'keywords': item.get('keywords') or ''}]
-                    known.add(item['symbol'])
-            # ★ 全球（Yahoo）目录：静态零成本 → 一起进索引（搜 `spx` / `s&p` ✓）
-            known_g = {str(row.get('symbol') or '') for row in rows}
-            extra_g = [row for row in self._global_catalog_rows()
-                       if row.get('symbol') not in known_g]
-            if extra_g:
-                rows = list(rows) + extra_g
             items = _index.search(rows, text, market)
             for item in items:
                 if not str(item.get('name') or ''):
@@ -187,10 +381,13 @@ class SearchCommands:
         try:
             # ★ `local_only=True`：只读已下载的合约字典，绝不触发网络查询
             #   （`query_quotes` 实盘会阻塞 30 秒 → 界面卡几分钟 ✗）
-            self._index_jobs = _index.batches(self.feeds, local_only=True)
+            # ★ 传 callable 而不是此刻的列表：分批建索引期间登录了加密 /
+            #   切换了行情源，后续批次也能看到最新的 `self.feeds` ✓
+            self._index_jobs = _index.batches(lambda: self.feeds, local_only=True)
         except Exception as error:                               # noqa: BLE001
             self.push_log(f'合约索引准备失败：{error!r}', 'warning')
             return
+        self._symbol_refresh_at = now
         self._symbol_building = True
         # `force=True`（命令 / 搜索触发）= 用户明确要求 → 不等空闲，立刻建 ✓
         self._index_forced = bool(force)

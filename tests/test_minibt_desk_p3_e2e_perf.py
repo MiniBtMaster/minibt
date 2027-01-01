@@ -56,6 +56,10 @@ def test_start_worker_warmup_prewarms_compute_and_strategy(monkeypatch):
         assert 'compute' in by_name and 'strategy' in by_name
         assert 'pandas' in by_name['compute']
         assert 'minibt.desk.indicators' in by_name['compute']
+        # ★ Windows 线程池首次 import scipy.linalg 会卡 20~60s（pta_ha / numba）
+        assert 'scipy.linalg' in by_name['compute']
+        assert 'numba' in by_name['compute']
+        assert 'pandas_ta' in by_name['compute']
         assert 'quantstats' in by_name['strategy']
         assert all(op == 'prewarm' for _name, op, _mods in calls)
     finally:

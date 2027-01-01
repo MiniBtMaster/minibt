@@ -9,11 +9,94 @@ VS Code 扩展）请同时参考：
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-> 现状口径（**v1.4.1 收口**，历史轮次里的数字保留当时原样）：
+> 现状口径（**v1.4.2 收口**，历史轮次里的数字保留当时原样）：
 > **MCP 工具 77 个**（新增 `desk_chart_context` / `desk_analysis_pack`；`CORE_TOOLS` 36 个）·
 > desk 命令 **337 条**（覆盖 264 / 🔒 只走专用工具 37 / 前端内部 36 / **待补 0**）·
 > 测试 `pytest -k "desk or packaging"` **2131 passed / 1 skipped**。
 > 生成器：`python scripts/desk_tool_matrix.py --write`。
+
+## [1.4.2] - 2026-12-28
+
+> 配套前端 **`pylightcharts 0.2.6`**（`desk.js?v=afee3ef8`）。
+> 依赖下限：`pylightcharts>=0.2.6`。
+
+### 新增
+- **自绘桌面窗口标题栏**：隐藏系统原生标题栏（“minibt桌面端”与最小化/最大化/关闭），
+  在顶栏主题按钮右侧新增最小化 / 最大化·还原 / 关闭三个按钮，调用真实 Qt 窗口
+  动作；最大化状态实时同步图标/提示；顶栏空白可拖动、双击最大化，四边四角支持
+  无边框缩放；关闭仍走未保存文件确认，任务栏保留窗口标题 ✓。
+
+- **图表左上角策略标签**：首行显示「策略 + 策略名 + 注册指标名」（无指标数值），
+  悬停指标名区变为与指标标签同款的 5 个无边框图标（隐藏/显示全部注册指标、
+  设置菜单、新K线next、运行next、删除）；删除二次确认，眼睛只隐藏策略注册线
+  而保留交易标记。设置菜单含「参数设置」及各注册指标样式面板（仅样式，不显示
+  指标参数 / 位置 / 删除），参数更新后策略按新参数重算；只读叠加策略同样显示
+  标签（开关置灰）；三个按钮与对象页 / 策略管理弹窗双向同步；参数 / 线条样式 /
+  显隐随工作区保存并在重启后恢复 ✓。
+
+### 修复
+- **实时图表策略指标停在初始时刻 / next 不下单不成交**：`StrategyRunner.advance()`
+  每次重跑 `__init__` 后刷新 `_plot_datas`（初始化 / step / 止损后），策略线、
+  信号与止损线跟随行情更新；回测/本地策略下单后调用 `account.update_history()`
+  并同步 `Broker.length`（长 K 线后不再丢弃成交），position/止损/交易历史正常；
+  实盘图表策略下单改为非阻塞投递 `TargetPosTask`，不在 GUI 线程 `wait_update`。
+- **同时打开 MACD + pta_macd 卡死 / 指标策略更新优化**：修复完整指标后台任务
+  持有同步 payload 引用导致 `items` 每拍重复累积（5→8→11…）且 `pending` 永不清零
+  的问题；后台使用独立快照、完成后置 `pending=False` 并更新缓存；同步补丁复用
+  同帧缓存结果可压成 `mode=last` 尾点增量；策略刷新复用缓存指标项不再重建整份
+  payload，K 线提取向量化（collect ~0.11s→0.02s），全量指标补丁统一走增量压缩。
+- **重启恢复报 `I/O operation on closed file` / 行情源状态不一致 / 指标策略未恢复**：
+  `personal._import_file()` 导入用户/教程脚本期间保护 stdout/stderr（`signal_stop.py`
+  示例不再在 import 时重绑 stdout 关闭共享 buffer），`entry_for_key()` 只导入目标脚本；
+  占位 K 线宽调到 15 秒且不把仍可用的行情源写成 failed；指标遇到占位帧先登记、
+  策略等待真实 K 线并自动重试，前端工作区恢复等待延长到 20 秒 ✓。
+
+- **个人蜡烛型指标副图空白 / OHLC 全 `--`**：WS 二进制帧新增 `candles` 形状
+  （`time + o/h/l/c`），不再把 `[time, [o,h,l,c]]` 压成 `[time, null]`；蜡烛指标
+  时间轴按休市缺口压缩映射；图例拆成 `open` / `high` / `low` / `close` 四项。
+- **蜡烛副图每拍删重排**：`IndicatorLayer` 保留仍有蜡烛序列的 pane，缓存序列失效
+  时自动重建，修复副图顺序乱跳及 CCI / MACD 等副图异常。
+- **切换本地数据卡死**：`local_load` / `local_switch` 的指标重算移到后台线程，K 线先
+  下发；切换数据集后水印同步刷新。
+- **右侧栏对象页策略对象**：本地 / 实时图表「对象 / 数据」在指标后新增
+  「策略」分组（含只读叠加），带新K线next / 运行next / 删除三个按钮，与
+  策略管理弹窗联动；后端策略行带 `page` / 每格配置，侧栏 / 管理窗同步更新。
+- **编辑器「策略管理」加载失败**：懒加载代理在布局包未加载前访问
+  `.element` 得到排队函数 → `appendChild` 抛 TypeError；改为先 `await`
+  真实 `desk-chart-layout.js` 的 `StrategyManager` 再建弹窗。
+- **本地图表切换卡 2~3 秒才恢复十字线**：PI 页切走时 flush 布局（`pi_side_width`
+  / `pi_input_ratio`）→ 后端回推整份 `settings` → 前端无条件 `setSettings()`
+  重画每个图表页 1 万根 K 线。现在 PI 布局设置只落盘不回推，前端相同 `settings`
+  补丁直接跳过（实测切页无 longtask）。
+- **关闭 desk 后本地图表合并 / 指标串页**：离线启动不再自动加载样本占住
+  `local:1`，工作区恢复按保存页签 id 各自建页（同 CSV 多开也独立）；关闭时
+  分别保存页签与指标。关闭时绑定布局静默覆盖保存，`layoutSave` 去除大数组
+  避免 350ms 超时；增量指标更新兜住 `Cannot update oldest data`。
+- **VP 指标加载后整图消失**：VP 图例隐藏锚定序列改用画布时间映射，无 VP 时
+  移除序列；自绘层改为画线工具 VolumeProfile 风格（Y 轴左侧贴边 / 水平镜像 /
+  涨跌双色 / POC·VAH·VAL 文本 / 鼠标跟随），并优先用指标 `params.price_bars`
+  还原 VP 档区。
+- **完整指标库首次计算过慢 / 任务卡 0/1**：worker 主线程预热
+  `scipy.linalg` / `numba` / `pandas_ta`（避免 Windows 线程池首次加载 scipy
+  卡 20~60s）；目录缓存兼容 patch 版本升级（源码指纹 / 结构不变不重建）；
+  实时 `_compute_custom` 增加同签名去重与 `finally` 收尾，避免重复任务 /
+  永久 running。
+- **关窗时全球行情后台线程异常**：`desk_print` 在 stdout 已关闭时静默兜底，网络超时
+  `_warn` / 后台 `_loop` 不再因 `ValueError: I/O operation on closed file` 带 Traceback
+  退出；同步加固外汇 / MT5 / IB / 加密行情源后台日志。
+- **新 K 线常用指标消失 / MACD `Value is null`**：内置 6 个常用指标在新 K 线 /
+  窗口滑动首拍改为完整重算 + 统一差分；滑动窗口 `dropBefore` 裁旧点重建；压缩时间轴
+  `_mapRows()` 对越界夹边产生的重复虚拟时间去重，修复策略帧窗口错位时 LWC 渲染异常。
+- **策略重新加图 `TargetPosTask` 已结束**：`StrategyRunner.dispose()` 清理共享
+  `TqObjs.TargetPosTask` 并标记取消；`ensure_target_pos_task()` 已结束/未回收时返回
+  `None`，下一拍自动重建。
+- **策略 + 指标同拍合并推送**：每页每拍最多 1 条主指标补丁，`chart:X~2` 多页策略线 /
+  MACD 不串页；多格 `_cell_indicator_tail` 缓存采用复制替换，不原地修改共享 rows。
+- **前端指标异常隔离与诊断**：`apply()` / `applyLast()` / `_replaceSeriesData()` 逐条
+  `try/catch`，错误进入图例错误徽标 + 客户端失败诊断；`itemErrorSummary()` 可查询。
+- **前端包体继续拆包**：键盘精灵 `desk-chart-sprite.js`（2.5KB）、PI 模型/技能对话框
+  `desk-editor-pi-dialogs.js`（7.6KB）；`desk-chart-dialogs.js` 25.6KB / 30KB，
+  `desk-editor-panel.js` 84.2KB / 100KB；全部路由预算无 WARN。
 
 ## [1.4.1] - 2026-12-27
 

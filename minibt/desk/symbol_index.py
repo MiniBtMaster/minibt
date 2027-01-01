@@ -41,6 +41,8 @@ TYPE_LABELS = {
     # 全球市场（Yahoo）✓
     'GLOBAL_INDEX': '全球指数', 'GLOBAL_FX': '外汇', 'GLOBAL_FUT': '商品期货',
     'GLOBAL_RATE': '国债收益率', 'GLOBAL_CRYPTO': '加密',
+    # 券商本地行情源（搜索时现场补，不落全市场索引）✓
+    'MT5_CFD': 'MT5（券商）', 'IB_MKT': 'IB（盈透）',
 }
 
 #: 市场 chips（miniqt 顶部那排 ✓）
@@ -343,6 +345,15 @@ def batches(feeds: Iterable[Any], *, include_options: bool = False,
     rows: list[dict[str, Any]] = list(load(path) or [])
     seen = {str(row.get('symbol') or '') for row in rows}
 
+    def snapshot_feeds() -> list[Any]:
+        # ★ 支持传 callable：分批建索引期间登录了新的行情源（如加密）→
+        #   后续批次重新取最新的 `self.feeds`，不会一直用启动时的旧列表 ✓
+        source = feeds() if callable(feeds) else feeds
+        try:
+            return list(source or [])
+        except Exception:                                        # noqa: BLE001
+            return []
+
     def add(symbol: str, name: str, exchange: str, kind: str,
             market: str) -> None:
         symbol = str(symbol or '').strip()
@@ -354,13 +365,14 @@ def batches(feeds: Iterable[Any], *, include_options: bool = False,
                      'market': str(market or ''),
                      'type_label': TYPE_LABELS.get(kind, kind)})
 
-    futures = next((feed for feed in feeds
+    current = snapshot_feeds()
+    futures = next((feed for feed in current
                     if getattr(feed, 'kind', '') == 'futures'), None)
     # 只有 CTP（没有天勤）→ 把它当期货源建索引（同代码空间 ✓）
     if futures is None:
-        futures = next((feed for feed in feeds
+        futures = next((feed for feed in current
                         if getattr(feed, 'kind', '') == 'ctp'), None)
-    stocks = next((feed for feed in feeds
+    stocks = next((feed for feed in current
                    if getattr(feed, 'kind', '') == 'stocks'), None)
 
     if futures is not None and getattr(futures, 'available', lambda: False)():
@@ -387,6 +399,10 @@ def batches(feeds: Iterable[Any], *, include_options: bool = False,
                 save(rows, path)
                 yield f'{label} · {TYPE_LABELS.get(kind, kind)}', rows
 
+    # 重新取一次 feeds：若建索引期间刚登录股票 / 换了 feed，也能收进来 ✓
+    current = snapshot_feeds()
+    stocks = next((feed for feed in current
+                   if getattr(feed, 'kind', '') == 'stocks'), None)
     if stocks is not None and getattr(stocks, 'available', lambda: False)():
         for exchange, label in _symbols.DEFAULT_EXCHANGES.get('STOCK') or []:
             try:
@@ -400,7 +416,9 @@ def batches(feeds: Iterable[Any], *, include_options: bool = False,
             yield label, rows
 
     # ---- 加密：所 × 市场（`contracts()` 只读缓存 → 不会卡 ✓）----
-    crypto = next((feed for feed in feeds
+    # 重新取一次 feeds：若建索引期间刚登录加密 / 换了 feed，也能收进来 ✓
+    current = snapshot_feeds()
+    crypto = next((feed for feed in current
                    if getattr(feed, 'kind', '') == 'crypto'), None)
     if crypto is not None and getattr(crypto, 'available',
                                       lambda: False)():

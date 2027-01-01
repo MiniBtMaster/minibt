@@ -19,31 +19,30 @@ include requirements-lock.txt
 include CHANGELOG.md
 include RELEASE_NOTES.md
 include RELEASING.md
-include minibt/py.typed
+include py.typed
 
-# ---- 随包分发的资源（仓库根 -> minibt/ 子目录）----
-recursive-include minibt/data *.csv *.ini *.png *.md
+# ---- 随包分发的资源（项目根 == minibt/，所以路径不带 minibt/ 前缀）----
+recursive-include data *.csv *.ini *.png *.md
 recursive-include docs *.md *.png *.gif *.mp4 *.html *.srt
 recursive-include scripts *.py
-recursive-include contrib *.md *.json *.py *.csv
 # utils 拆分落点（2026-11-24）：显式列一下，sdist 里必须有 ✓
-recursive-include minibt/_parts *.py
-recursive-include minibt/strategy *.js
-recursive-include minibt/indicators/_ext_specs_data *.json
+recursive-include _parts *.py
+recursive-include strategy *.js
+recursive-include indicators/_ext_specs_data *.json
 
 # ---- Cython 源码（从 sdist 安装时需要用它现场编译）----
-recursive-include minibt/cython_functions *.pyx
-recursive-include minibt/zigzag *.pyx
+recursive-include cython_functions *.pyx
+recursive-include zigzag *.pyx
 
 # ---- 排除运行时 / 生成 / 中间产物 ----
 prune build
-prune minibt/cython_functions/build
-recursive-exclude minibt/logs *
-recursive-exclude minibt/strategy/plots *
-recursive-exclude minibt/strategy/analysis_reports *
-recursive-exclude minibt/op_params *
-exclude minibt/strategy/setting.json
-exclude minibt/strategy/backtest_result.json
+prune cython_functions/build
+recursive-exclude logs *
+recursive-exclude strategy/plots *
+recursive-exclude strategy/analysis_reports *
+recursive-exclude op_params *
+exclude strategy/setting.json
+exclude strategy/backtest_result.json
 
 # ---- 全局排除垃圾文件 ----
 global-exclude *.py[cod]

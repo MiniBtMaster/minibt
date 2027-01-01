@@ -2,6 +2,27 @@
 
 > 本页为 minibt 版本更新亮点与核心优势中文说明。
 
+## 🆕 v1.4.2 更新亮点
+
+**1.4.2** 修复蜡烛指标副图空白 / OHLC 图例 `--`、新 K 线 MACD 消失（`Value is null`）、
+策略重新加图 `TargetPosTask` 已结束、切换本地数据卡死、关窗后台线程 stdout 异常，
+并完成策略 / 指标同拍合并推送、前端逐条异常隔离与继续拆包；配套前端
+**`pylightcharts 0.2.6`**（`desk.js?v=afee3ef8`）。
+
+- **图表稳定性**：内置 6 个常用指标（MA/EMA/BOLL/MACD/KDJ/RSI）新 K 线首拍改为完整重算 +
+  统一差分；窗口滑动 `dropBefore` 裁旧点重建；压缩时间轴 `_mapRows()` 去除夹边产生的
+  重复虚拟时间戳，修复生产版 LWC 折线 `Value is null`。
+- **策略 / 指标推送**：带策略 + 指标的图表页同拍合并为 1 条指标补丁（每页每拍 ≤1），
+  同合约多页 `chart:X~2` 策略线 / MACD 互不串页；策略删除后编辑重新加图不再报
+  `TargetPosTask` 已结束。
+- **前端异常隔离**：`apply()` / `applyLast()` / `_replaceSeriesData()` 逐条 `try/catch`，
+  异常写入图例错误徽标 + 诊断包记录，不再一条坏序列拖垮整批指标。
+- **蜡烛 / 本地数据 / VP**：WS 二进制帧新增 `candles` 形状；蜡烛副图按 pane 保留；
+  本地切换数据先出 K 线后台算指标；VP 自绘层修复整图消失与样式。
+- **拆包与性能**：键盘精灵 `desk-chart-sprite.js`、PI 模型/技能 `desk-editor-pi-dialogs.js`
+  独立懒加载；`desk-chart-core.js` 152KB / 190KB、`desk-chart-dialogs.js` 25.6KB / 30KB、
+  `desk-editor-panel.js` 84.2KB / 100KB，全部路由预算无 WARN。
+
 ## 🆕 v1.4.1 更新亮点
 
 **1.4.1** 聚焦行情源稳定性、数据质量、安全边界与全球化体验（Python 公共 API 零破坏），配套前端 **`pylightcharts 0.2.5`**（`desk.js?v=062d280a`）。

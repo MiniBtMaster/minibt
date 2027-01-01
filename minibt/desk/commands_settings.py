@@ -162,6 +162,9 @@ class SettingsCommands:
             'background': values.get('theme_bg'),
             'accent': values.get('theme_accent'),
             'contrast': values.get('theme_contrast'),
+            'surface_accent': values.get('theme_surface_accent'),
+            'surface_accent_opacity': values.get(
+                'theme_surface_accent_opacity', 100),
         })
 
 
@@ -210,11 +213,13 @@ class SettingsCommands:
             self.push({'type': 'theme', 'theme': theme})
             self.save_theme(theme)
 
-        # ③ 三个旋钮
+        # ③ 各旋钮
         if payload.get('reset'):
             _prefs.set_setting('theme_bg', '')
             _prefs.set_setting('theme_accent', '')
             _prefs.set_setting('theme_contrast', 50)
+            _prefs.set_setting('theme_surface_accent', '')
+            _prefs.set_setting('theme_surface_accent_opacity', 100)
         else:
             if 'background' in payload:
                 _prefs.set_setting(
@@ -226,6 +231,15 @@ class SettingsCommands:
                 _prefs.set_setting(
                     'theme_contrast',
                     _presets.normalize_contrast(payload.get('contrast')))
+            if 'surface_accent' in payload:
+                _prefs.set_setting(
+                    'theme_surface_accent',
+                    _presets.normalize_hex(payload.get('surface_accent')))
+            if 'surface_accent_opacity' in payload:
+                _prefs.set_setting(
+                    'theme_surface_accent_opacity',
+                    _presets.normalize_contrast(
+                        payload.get('surface_accent_opacity'), 100))
 
         # ④ 顺手存成命名预设
         save_as = str(payload.get('save_as') or '').strip()

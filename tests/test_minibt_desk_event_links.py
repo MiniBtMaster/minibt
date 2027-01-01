@@ -9,9 +9,24 @@
 """
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from minibt.desk.info import service
+
+
+def test_symbol_event_badges_rerender_on_chart_resize():
+    """打开 / 关闭交易账户、编辑器导致图表尺寸变化时，事件圆点立即归位 ✓"""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for name in ('chart-page.ts', 'local-chart-page.ts'):
+        path = os.path.join(root, 'jslib', 'src', 'desk', name)
+        src = open(path, encoding='utf-8').read()
+        start = src.index('    resize(): void {')
+        end = src.index('\n    }', start)
+        body = src[start:end]
+        assert 'this._renderSymbolBadges();' in body, name
+        assert '_scheduleLineBadges' in body or '_sizeCells' in body or 'cellSizes' in body
 
 
 # ---------------------------------------------------------------- 链接拼装

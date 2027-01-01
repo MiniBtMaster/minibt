@@ -213,10 +213,14 @@ def test_frontend_has_presets_ui():
     assert "'theme_presets'" in page
     assert 'theme_presets?:' in page
     assert "'我的主题'" in page
-    # ★ 改名 / 导出 / 导入按钮（走 `theme_preset` 命令）✓
-    for action in ("action: 'rename'", "action: 'export'", "action: 'import'"):
-        assert action in page, action
+    # ★ 改名按钮（走 `theme_preset` 命令）；导出 / 导入按钮已按用户要求移除 ✓
+    assert "action: 'rename'" in page
+    assert "action: 'export'" not in page
+    assert "action: 'import'" not in page
     assert "this.options.onCommand('theme_preset'" in page
+    # ★ 选中主题要跨重画记住（否则下拉回弹成占位文案，删除 / 改名拿不到名字）✓
+    assert 'themePresetPicked' in page
+    assert 'setThemePresets(' in page
 
 
 # ------------------------------------------------------------ ⑤ 改名 / 导出 / 导入

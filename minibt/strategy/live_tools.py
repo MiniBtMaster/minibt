@@ -809,9 +809,14 @@ class LiveTools:
             tqobj = (getattr(kline, '_tqobjs', None) or {}).get(symbol)
         except Exception:                                        # noqa: BLE001
             tqobj = None
-        task = getattr(tqobj, 'TargetPosTask', None)
-        if task is not None:
-            return task
+        if tqobj is not None:
+            ensure = getattr(tqobj, 'ensure_target_pos_task', None)
+            if callable(ensure):
+                task = ensure()
+            else:
+                task = getattr(tqobj, 'TargetPosTask', None)
+            if task is not None:
+                return task
         raise RuntimeError('未连接天勤，无法下单')
 
     def _sync_order_book(self) -> None:

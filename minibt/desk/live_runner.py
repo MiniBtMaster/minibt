@@ -17,6 +17,7 @@
 from __future__ import annotations  # noqa: I001
 
 import argparse
+import json
 import os
 import sys
 from typing import Any,  Optional
@@ -72,7 +73,33 @@ def _stop_step_for_tick(strategy) -> None:
         ...
 
 
-def _install_control(strategies, file: str) -> None:
+#: 父进程 → 子进程的计数行前缀（父进程解析后不显示；用于 stop 摘要 / 状态）
+STATS_PREFIX = '@@MINIBT_LIVE_STATS@@'
+
+
+def _params_from_env() -> dict[str, Any]:
+    """父进程传入的策略参数（`MINIBT_LIVE_PARAMS` JSON）✓"""
+    raw = str(os.environ.get('MINIBT_LIVE_PARAMS') or '').strip()
+    if not raw:
+        return {}
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return dict(payload) if isinstance(payload, dict) else {}
+
+
+def _emit_stats(state: dict[str, Any]) -> None:
+    try:
+        print(STATS_PREFIX + json.dumps({
+            'calls': int(state.get('calls') or 0),
+            'executed': int(state.get('executed') or 0),
+        }, ensure_ascii=False), flush=True)
+    except Exception:                                            # noqa: BLE001
+        ...
+
+
+def _install_control(strategies, file: str) -> dict[str, Any]:
     """把「新K线next / 运行next」两个开关接到**实盘循环**上 ✓
 
     用户 2026-10-29 实测：两个开关点了没反应（策略还是每 2 秒跑一次 `next`）。
@@ -96,7 +123,8 @@ def _install_control(strategies, file: str) -> None:
     """
     from . import live_control
 
-    state: dict[str, Any] = {'stamp': None, 'settings': None}
+    state: dict[str, Any] = {'stamp': None, 'settings': None,
+                             'calls': 0, 'executed': 0}
 
     def _wrap(cls):
         original = getattr(cls, '_execute_live_trading', None)
@@ -104,6 +132,7 @@ def _install_control(strategies, file: str) -> None:
             return
 
         def execute(self, *args, **kwargs):
+            state['calls'] = int(state.get('calls') or 0) + 1
             settings = live_control.read(file)
             # 开关变化时打一行（用户在「运行日志」里能确认子进程收到了 ✓）
             if settings != state['settings']:
@@ -123,7 +152,11 @@ def _install_control(strategies, file: str) -> None:
                     if new_bar:
                         state['stamp'] = stamp
             if run_next and new_bar:
-                return original(self, *args, **kwargs)
+                state['executed'] = int(state.get('executed') or 0) + 1
+                try:
+                    return original(self, *args, **kwargs)
+                finally:
+                    _emit_stats(state)
             # 只算指标：保留 K 线 / 指标更新，跳过这一次的交易逻辑 ✓
             # ⚠ 用完必须把 `step` 还原，否则之后开「运行next」也永远跑不起来了 ✗
             saved = getattr(self, 'step', None)
@@ -136,12 +169,14 @@ def _install_control(strategies, file: str) -> None:
                         self.step = saved
                     except Exception:                        # noqa: BLE001
                         ...
+                _emit_stats(state)
 
         execute.__name__ = '_execute_live_trading'
         setattr(cls, '_execute_live_trading', execute)  # noqa: B010
 
     for cls in list(strategies or []):
         _wrap(cls)
+    return state
 
 
 def main(argv=None) -> int:
@@ -195,7 +230,11 @@ def main(argv=None) -> int:
     selected = accounts[account_index]
     print(f'[实盘] 账户：{type(selected).__name__}'
           f'（index={account_index}，共 {len(accounts)} 个）', flush=True)
-    bt.addstrategy(file, account=selected)
+    live_params = _params_from_env()
+    if live_params:
+        bt.addstrategy(file, account=selected, params=live_params)
+    else:
+        bt.addstrategy(file, account=selected)
     if not bt.strategies:
         print('[实盘] 文件里没有 Strategy 子类', flush=True)
         return 3
@@ -211,12 +250,16 @@ def main(argv=None) -> int:
             ...
 
     # ★ 运行开关（策略管理弹窗里的「新K线next / 运行next」）✓
-    _install_control(bt.strategies, file)
+    control_state = _install_control(bt.strategies, file)
     try:
         bt.run(isplot=False)
     except KeyboardInterrupt:
         print('[实盘] 收到中断，退出', flush=True)
     finally:
+        try:
+            _emit_stats(control_state)
+        except Exception:                                        # noqa: BLE001
+            ...
         try:
             bt.close()
         except Exception:                                        # noqa: BLE001

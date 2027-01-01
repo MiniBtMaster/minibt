@@ -559,6 +559,70 @@ def _chart_model_to_items(model) -> list[dict[str, Any]]:
     return items
 
 
+def _plain_param_value(value: Any) -> Any:
+    """策略 params 值 → JSON 安全 / 前端可编辑的纯 Python 值 ✓"""
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    if isinstance(value, dict):
+        return {str(k): _plain_param_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_plain_param_value(v) for v in value]
+    try:
+        item = value.item()
+        if item is not value:
+            return _plain_param_value(item)
+    except Exception:                                            # noqa: BLE001
+        pass
+    return str(value)
+
+
+def strategy_params_dict(strategy=None, cls=None) -> dict[str, Any]:
+    """取策略当前 params（优先实例，其次类默认值）→ 纯 dict ✓"""
+    raw = getattr(strategy, 'params', None) if strategy is not None else None
+    if raw is None:
+        raw = getattr(cls, 'params', None) if cls is not None else None
+    if isinstance(raw, dict):
+        items = raw.items()
+    elif hasattr(raw, 'items'):
+        try:
+            items = dict(raw).items()
+        except Exception:                                        # noqa: BLE001
+            items = []
+    else:
+        items = []
+    out: dict[str, Any] = {}
+    for key, value in items:
+        name = str(key or '')
+        if not name or name.startswith('_'):
+            continue
+        out[name] = _plain_param_value(value)
+    return out
+
+
+def strategy_param_meta(cls, params: dict[str, Any] | None = None
+                        ) -> dict[str, dict[str, Any]]:
+    """策略 params 的输入元信息（type/min/max/step）；兼容类上的 param_meta ✓"""
+    raw = None
+    for name in ('param_meta', 'params_meta', 'strategy_param_meta'):
+        value = getattr(cls, name, None)
+        if isinstance(value, dict):
+            raw = value
+            break
+    out: dict[str, dict[str, Any]] = {}
+    for key, value in (params or {}).items():
+        meta = dict((raw or {}).get(key) or {}) if raw else {}
+        if not meta.get('type'):
+            if isinstance(value, bool):
+                meta['type'] = 'bool'
+            elif isinstance(value, (int, float)):
+                meta['type'] = 'number'
+                meta.setdefault('step', 1)
+            else:
+                meta['type'] = 'string'
+        out[str(key)] = meta
+    return out
+
+
 def collect_chart_model(runner, frame, cls) -> dict[str, Any]:
     """新路径：从 ``ChartModel`` 生成 desk overlay items / groups ✓
 
@@ -595,8 +659,11 @@ def collect_chart_model(runner, frame, cls) -> dict[str, Any]:
         except Exception:                                        # noqa: BLE001
             source = ''
         groups.setdefault(source, []).extend(items)
+    params_now = strategy_params_dict(strategy, cls)
+    meta_now = strategy_param_meta(cls, params_now)
     if not groups:
         return {'ok': False, 'items': [], 'groups': {}, 'name': name,
+                'params': params_now, 'paramMeta': meta_now,
                 'error': f'策略 {name} 没有产生可画的指标线 / 信号'
                          '（只做交易、不画线的策略，请在「策略回测」页看结果）'}
     try:
@@ -609,9 +676,11 @@ def collect_chart_model(runner, frame, cls) -> dict[str, Any]:
             items = group
     if not items:
         return {'ok': False, 'items': [], 'groups': {}, 'name': name,
+                'params': params_now, 'paramMeta': meta_now,
                 'error': f'策略 {name} 没有产生可画的指标线 / 信号'
                          '（只做交易、不画线的策略，请在「策略回测」页看结果）'}
     return {'ok': True, 'items': items, 'groups': groups, 'name': name,
+            'params': params_now, 'paramMeta': meta_now,
             'error': '', 'chart_model_version': '1'}
 
 
@@ -621,7 +690,9 @@ def run_overlay(frame, cls, symbol: str = '', cycle: int = 60,
                 replay_bars: Optional[int] = None,  # noqa
                 frames=None, fetch_frame=None,
                 account_provider=None,
-                use_chart_model: bool = True) -> dict[str, Any]:
+                use_chart_model: bool = True,
+                overlay: bool = False,
+                params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """跑一遍策略 → `{'ok', 'items', 'error', 'name'}` ✓
 
     `fetch_frame(symbol, cycle) -> DataFrame`：实时图表多合约策略按需取
@@ -636,6 +707,8 @@ def run_overlay(frame, cls, symbol: str = '', cycle: int = 60,
     #   只在 prepare（创建 KLine）期间打开，跑完恢复，避免影响其它回测 ✓
     was_live = Base._is_live_trading
     was_api = Base._api
+    if overlay:
+        live = False                 # 只读叠加永远不接实盘 / 不碰真实账户 ✓
     if live:
         Base._is_live_trading = True
         Base._api = api
@@ -668,9 +741,10 @@ def run_overlay(frame, cls, symbol: str = '', cycle: int = 60,
     _security_ctx.__enter__()
     try:
         runner = _runner.StrategyRunner(
-            cls, symbol=symbol, cycle=int(cycle or 60),
+            cls, params=params, symbol=symbol, cycle=int(cycle or 60),
             live=live, api=api, account=account,
-            fetch_frame=fetch_frame, account_provider=account_provider)
+            fetch_frame=fetch_frame, account_provider=account_provider,
+            overlay=bool(overlay))
         # ★ 多合约：`frames=[(名字, frame), …]`（按格序）→
         #   `self.klines1 / klines2 …` 分别对应格 1 / 格 2 ✓
         seed_frames = list(frames) if frames else [frame]

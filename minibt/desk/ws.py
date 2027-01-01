@@ -282,8 +282,8 @@ def _merge_kline_cell_patch(prev: Any, patch: Any) -> Optional[dict]:
     next_cell = patch.get('cell')
     if cell is None or next_cell is None:
         return None
-    prev_keys = set(prev) - {'cell', 'cells'}
-    next_keys = set(patch) - {'cell', 'cells'}
+    prev_keys = set(prev) - {'cell', 'cells', '_seq'}
+    next_keys = set(patch) - {'cell', 'cells', '_seq'}
     if prev_keys != next_keys:
         return None
     def _same_value(a, b, key=''):
@@ -311,6 +311,12 @@ def _merge_kline_cell_patch(prev: Any, patch: Any) -> Optional[dict]:
     merged = dict(prev)
     merged['cells'] = cells + [next_cell]
     merged['cell'] = cells[0]
+    if '_seq' in prev or '_seq' in patch:
+        try:
+            merged['_seq'] = max(int(prev.get('_seq') or 0),
+                                 int(patch.get('_seq') or 0))
+        except (TypeError, ValueError):
+            merged['_seq'] = patch.get('_seq', prev.get('_seq'))
     return merged
 
 
@@ -334,8 +340,8 @@ def _merge_local_kline_cell_patch(prev: Any, patch: Any) -> Optional[dict]:
     next_cell = patch.get('cell')
     if cell is None or next_cell is None:
         return None
-    prev_keys = set(prev) - {'cell', 'cells'}
-    next_keys = set(patch) - {'cell', 'cells'}
+    prev_keys = set(prev) - {'cell', 'cells', '_seq'}
+    next_keys = set(patch) - {'cell', 'cells', '_seq'}
     if prev_keys != next_keys:
         return None
     def _same_local_value(a, b, key=''):
@@ -361,6 +367,12 @@ def _merge_local_kline_cell_patch(prev: Any, patch: Any) -> Optional[dict]:
     merged = dict(prev)
     merged['cells'] = cells + [next_cell]
     merged['cell'] = cells[0]
+    if '_seq' in prev or '_seq' in patch:
+        try:
+            merged['_seq'] = max(int(prev.get('_seq') or 0),
+                                 int(patch.get('_seq') or 0))
+        except (TypeError, ValueError):
+            merged['_seq'] = patch.get('_seq', prev.get('_seq'))
     return merged
 
 
@@ -468,34 +480,71 @@ class _Client:
         #: 客户端上报的订阅 scope（None = 旧客户端未上报 → 不过滤）
         self.scope: Optional[dict] = None
         self._queue: 'queue.Queue' = queue.Queue(maxsize=2000)
+        #: Phase C：慢客户端丢帧统计（只丢可重算的 forming 增量，不丢全量/命令）
+        self.dropped = 0
+        self._dropped_by_kind: dict[str, int] = {}
         self._writer = threading.Thread(
             target=self._write_loop, name=f'desk-ws-w-{conn_id}', daemon=True)
         self._writer.start()
 
-    def enqueue(self, opcode: int, payload: bytes = b'') -> None:
+    def enqueue(self, opcode: int, payload: bytes = b'',
+                *, droppable: bool = False, label: str = '') -> None:
         if not self.alive:
             return
+        item = (int(opcode), bytes(payload), bool(droppable), str(label or ''))
         try:
-            self._queue.put_nowait((int(opcode), bytes(payload)))
+            self._queue.put_nowait(item)
         except queue.Full:
-            # 客户端太慢：丢掉旧补丁（实时行情丢一帧比卡死好 ✓）
+            # 客户端太慢（Phase C 有界 outbox）：**优先丢可重算的 forming
+            # 增量**（同 bar 原位覆盖的 kline delta / indicator last），找不到
+            # 才丢最旧帧；全量切换 / 订单 / 告警等关键补丁不会被先丢 ✓
+            dropped = None
             try:
-                self._queue.get_nowait()
-                self._queue.put_nowait((int(opcode), bytes(payload)))
+                with self._queue.mutex:
+                    q = self._queue.queue
+                    index = next(
+                        (i for i, entry in enumerate(q)
+                         if isinstance(entry, tuple)
+                         and len(entry) >= 3 and entry[2]), None)
+                    if index is None:
+                        index = 0 if q else None
+                    if index is not None:
+                        dropped = q[index]
+                        del q[index]
+                    q.append(item)
+                    self._queue.unfinished_tasks += 1
+                    self._queue.not_empty.notify()
+            except Exception:                                    # noqa: BLE001
+                return
+            self.dropped += 1
+            kind = str(dropped[3] if isinstance(dropped, tuple)
+                       and len(dropped) > 3 else '') or 'unknown'
+            self._dropped_by_kind[kind] = int(
+                self._dropped_by_kind.get(kind, 0)) + 1
+            try:
+                stats = self.hub._stats
+                stats['client_dropped'] = int(
+                    stats.get('client_dropped', 0)) + 1
+                by_kind = stats.setdefault('client_dropped_by_kind', {})
+                by_kind[kind] = int(by_kind.get(kind, 0)) + 1
             except Exception:                                    # noqa: BLE001
                 ...
 
-    def send_text(self, text: str) -> None:
-        self.enqueue(0x1, str(text).encode('utf-8'))
+    def send_text(self, text: str, *, droppable: bool = False,
+                  label: str = '') -> None:
+        self.enqueue(0x1, str(text).encode('utf-8'),
+                     droppable=droppable, label=label)
 
-    def send_binary(self, data: bytes) -> None:
-        self.enqueue(0x2, data)
+    def send_binary(self, data: bytes, *, droppable: bool = False,
+                    label: str = '') -> None:
+        self.enqueue(0x2, data, droppable=droppable, label=label)
 
     def close(self, code: int = 1000) -> None:
         if not self.alive:
             return
         try:
-            self._queue.put_nowait((0x8, int(code).to_bytes(2, 'big')))
+            self._queue.put_nowait((0x8, int(code).to_bytes(2, 'big'),
+                                    False, 'close'))
         except Exception:                                        # noqa: BLE001
             ...
         self.alive = False
@@ -518,7 +567,7 @@ class _Client:
                 continue
             if item is None:
                 break
-            opcode, payload = item
+            opcode, payload = (item[0], item[1]) if isinstance(item, tuple) else item
             try:
                 self.wfile.write(_frame(opcode, payload))
                 self.wfile.flush()
@@ -572,8 +621,12 @@ class DeskSocketHub:
             'binary_frames': 0,
             'binary_bytes': 0,
             'binary_batched_frames': 0,
+            'client_dropped': 0,
+            'client_dropped_by_kind': {},
             'by_type': {},
         }
+        #: 下行补丁全局序号（前端按 `_seq` 丢弃重连/迟到旧包 ✓）
+        self._out_seq = 0
 
     # ------------------------------------------------------------ 生命周期
     def start(self, host: str = '127.0.0.1', port: int = 0) -> 'DeskSocketHub':
@@ -913,6 +966,31 @@ class DeskSocketHub:
         self._broadcast(0x1, data)
         self._mirror_stats()
 
+    @staticmethod
+    def _patches_droppable(patches) -> tuple[bool, str]:
+        """这组补丁是否只是可重算的 forming 增量（慢客户端可先丢）✓"""
+        kinds = []
+        ok = bool(patches)
+        for patch in patches or []:
+            if not isinstance(patch, dict):
+                ok = False
+                break
+            kind = str(patch.get('type') or '')
+            kinds.append(kind)
+            if kind in ('kline', 'local_kline', 'compare_kline'):
+                if bool(patch.get('replace')):
+                    ok = False
+                    break
+            elif kind in ('indicator', 'local_indicator'):
+                if str(patch.get('mode') or '') != 'last':
+                    ok = False
+                    break
+            else:
+                ok = False
+                break
+        label = ','.join(dict.fromkeys(kinds))
+        return ok, label
+
     def flush(self) -> int:
         """立刻合并并**按客户端 scope 路由**发送当前队列里的补丁 ✓"""
         with self._lock:
@@ -950,7 +1028,12 @@ class DeskSocketHub:
                 frame = single_frame_cache[cache_key]
                 if frame is None:
                     return
-                client.send_binary(frame)
+                drop_ok, drop_label = self._patches_droppable(patches)
+                if isinstance(client, _Client):
+                    client.send_binary(frame, droppable=drop_ok,
+                                       label=drop_label)
+                else:
+                    client.send_binary(frame)
                 self._stats['binary_patches'] += 1
                 self._stats['binary_frames'] += 1
                 self._stats['binary_bytes'] += len(frame)
@@ -961,7 +1044,12 @@ class DeskSocketHub:
                     patches, source_ms=source_ms)
             frame = batch_frame_cache[batch_key]
             if frame is not None:
-                client.send_binary(frame)
+                drop_ok, drop_label = self._patches_droppable(patches)
+                if isinstance(client, _Client):
+                    client.send_binary(frame, droppable=drop_ok,
+                                       label=drop_label)
+                else:
+                    client.send_binary(frame)
                 self._stats['binary_patches'] += len(patches)
                 self._stats['binary_frames'] += 1
                 self._stats['binary_bytes'] += len(frame)
@@ -981,7 +1069,12 @@ class DeskSocketHub:
                 payload = {'type': 'patch_batch', 'patches': list(batch)}
             payload['t'] = round(float(source_ms), 3)
             text = _protocol._dumps(payload)                      # noqa: SLF001
-            client.send_text(text)
+            drop_ok, drop_label = self._patches_droppable(batch)
+            if isinstance(client, _Client):
+                client.send_text(text, droppable=drop_ok,
+                                 label=drop_label)
+            else:
+                client.send_text(text)
             self._stats['text_patches'] += len(batch)
             self._stats['text_frames'] += 1
             self._stats['text_bytes'] += len(text.encode('utf-8'))
@@ -1013,6 +1106,11 @@ class DeskSocketHub:
             clients = self._clients_for_patch(patch)
             if not clients:
                 continue
+            # ★ Phase C：补丁序号（前端 `transport.ts` 丢弃 <= lastSeq 的迟到
+            #   包）；拷贝后再加 `_seq`，不改调用方原补丁 / 不影响 dedupe ✓
+            self._out_seq += 1
+            patch = dict(patch)
+            patch['_seq'] = self._out_seq
             kind = str(patch.get('type') or 'unknown')
             by_type = self._stats['by_type']
             by_type[kind] = int(by_type.get(kind, 0)) + 1

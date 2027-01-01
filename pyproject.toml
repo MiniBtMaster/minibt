@@ -20,7 +20,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "minibt"
-version = "1.4.1"
+version = "1.4.2"
 description = "Local-first quant workbench and backtesting library: charts, strategy lab, and an auditable AI agent for crypto, futures, and stocks"
 readme = "README.md"
 # ★ 2026-11-22：**3.14 暂不发布 wheel**（代码层已适配，但依赖还没就绪）：
@@ -106,7 +106,7 @@ dependencies = [
     #   「页 + 格」一起上报 → 同合约多页、多账户（快期模拟 / 富途模拟 / 实盘）
     #   不再串账户；`close_tab` 支持 `page`（多页关得掉）。
     #   → 下限必须 ≥0.2.4，否则装 1.4.0 却拿到旧 desk.js，实盘单会落到模拟账户 ✗
-    "pylightcharts>=0.2.5",
+    "pylightcharts>=0.2.6",
     # 实盘对接（天勤 TQSDK）
     "tqsdk>=3.4.10",
     "tqsdk-ctpse>=1.0.2",
@@ -180,10 +180,19 @@ minibt = "minibt.cli:main"
 
 [tool.setuptools]
 license-files = ["LICENSE", "NOTICE"]
-# GitHub 仓库布局：项目根 = 仓库根；Python 包 = minibt/ 子目录。
-# 因此必须显式把包名映射到 minibt/ 子目录。
+# 包直接在根目录，不需要指定 package-dir
 include-package-data = false
-package-dir = { "minibt" = "minibt" }
+# ★ 本项目的布局很特殊：**项目根 == 包目录**（``minibt/setup.py`` 就住在包里），
+#   所以必须显式声明「包 ``minibt`` → 当前目录」：
+#   setuptools 对 ``Extension.sources`` / ``package_dir`` 的子包会**向上找最近的
+#   已映射父包** ✓，于是 ``minibt.data`` → ``./data``、``minibt.strategy`` →
+#   ``./strategy`` ✓。
+#
+#   以前这里是 ``[tool.setuptools.packages.find] include = ["minibt", "minibt.*"]``
+#   —— 它要去找**子目录** ``minibt/`` ✗，但项目根**就是** ``minibt/``（没有更
+#   深一层）→ **一个包都发现不了** ✗✗ → 打出来的 wheel 里只有 5 个 ``.pyd``
+#   扩展，**没有任何 .py 模块、没有 data/** ✗（实测踩到，必顶修 ✓）。
+package-dir = { "minibt" = "." }
 packages = [
     "minibt",
     "minibt.contracts",

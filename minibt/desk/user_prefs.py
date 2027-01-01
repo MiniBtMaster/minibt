@@ -186,6 +186,11 @@ def clean_layout_indicator(entry: Any) -> dict[str, Any]:
         'key': str(entry.get('key')),
         'params': dict(entry.get('params') or {}),
     }
+    # ★ 同名同参数的多实例（如 3 根 kand.sma）靠实例编号区分，清洗布局时
+    #   不能把 uid 丢掉，否则重新加载布局又会被合并成一根 ✓
+    uid = str(entry.get('uid') or '').strip()
+    if uid:
+        out['uid'] = uid
     for name in LAYOUT_INDICATOR_STYLE_KEYS:
         if name in entry and entry.get(name) is not None:
             out[name] = entry[name]
@@ -1363,6 +1368,7 @@ SETTING_KEYS = {
     'tdx_root',
     'ticker_only_quoted',
     'quote_heatmap_state',     # 行情热力图状态（指标/分组/范围/配色/下钻 ✓）
+    'quote_chart_config',      # 行情报价「图表」视图设置（尺寸/类型/指标/周期/长度/更新率/跟踪提示 ✓）
     'quote_heatmap_views',     # 热力图视图模板（筛选条件 + 分组/配色/区间 ✓）
     'quote_heatmap_snapshot_limit_mb',  # 热力图快照总容量上限（MB，默认 8）
     'quote_heatmap_snapshot_policy',    # 快照分市场保留策略（CN/HK/US ✓）
@@ -1383,7 +1389,9 @@ SETTING_KEYS = {
     'theme_accent',            # 主题色（默认 / blue / green / purple / orange）
     'theme_accent_opacity',
     # ---- 主题覆盖（用户 2026-12-26，照 TalyxTerminal 的「底色 + 对比度」）----
-    'theme_bg',               # 自定义底色（#RRGGBB；空 = 用主题默认底色）
+    'theme_bg',               # 自定义底色（#RRGGBB；空 = 用主题默认底色；仅 custom 主题）
+    'theme_surface_accent',   # 强调色（#RRGGBB；顶栏 / 设置页非底色控件背景；仅 custom 主题）
+    'theme_surface_accent_opacity',  # 强调色透明度（0-100，默认 100）
     'theme_contrast',         # 对比度 0-100（50 = 默认 / 不覆盖）
     'theme_presets',          # 「我的主题」命名预设（列表）    # 主题色背景透明度（0-100，默认 50%；仅图标背景）
     'ui_zoom',                 # 界面缩放（1.0 / 0.8 / 0.9 / 1.1 / 1.25）

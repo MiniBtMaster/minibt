@@ -16,6 +16,30 @@ from .feeds import pick_feed
 __all__ = ['StrategyCommands']
 
 
+def _tag_strategy_items(items, owner: str = ''):
+    """给策略产出的线打上 owner/source，供左上角「策略」标签分组 ✓"""
+    owner = str(owner or '')
+    out = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        row = dict(item)
+        if owner:
+            row['strategyOwner'] = owner
+            src = str(row.get('source') or '')
+            if not src.startswith('editor:'):
+                row['source'] = f'editor:{owner}'
+        out.append(row)
+    return out
+
+
+def _tag_strategy_groups(groups, owner: str = ''):
+    out = {}
+    for key, group in dict(groups or {}).items():
+        out[key] = _tag_strategy_items(group, owner)
+    return out
+
+
 class StrategyCommands:
     COMMANDS = {
         'strategy_check': '_on_strategy_check',
@@ -89,66 +113,158 @@ class StrategyCommands:
 
 
     def _on_strategy_manage(self, payload=None) -> None:
-        """打开「策略管理」：列出所有图表的策略 + 两个运行开关 ✓"""
+        """打开「策略管理」：列出所有图表的策略 + 两个运行开关 ✓
+
+        `payload.open is False` 时只同步策略行（给右侧栏「对象 / 数据」页用），
+        不要自动弹出策略管理窗口 ✓
+        """
         from . import user_prefs as _prefs
+        payload = payload if isinstance(payload, dict) else {}
         settings = _prefs.settings()
         self.push({
             'type': 'strategy_manage',
+            'open': payload.get('open') is not False,
             'rows': self._strategy_manage_rows(),
             'next_on_new_bar': bool(
                 settings.get('strategy_next_on_new_bar', True)),
             'run_next': bool(settings.get('strategy_run_next', True)),
         })
 
+    def _push_strategy_manage_rows(self) -> None:
+        """策略增删改后静默同步行（侧栏对象页 + 已打开的策略管理）✓"""
+        try:
+            self._on_strategy_manage({'open': False})
+        except Exception:                                        # noqa: BLE001
+            ...
+
 
     def _on_strategy_manage_update(self, payload) -> None:
-        """策略管理弹窗里的操作：改开关 / 删除某个策略 ✓"""
+        """策略管理 / 对象页里的操作：改开关 / 删除某个策略 ✓"""
         payload = payload or {}
         from . import user_prefs as _prefs
         action = str(payload.get('action') or 'settings')
+        page = str(payload.get('page') or '')
+        cell = max(0, int(payload.get('cell') or 0))
         # ★ 策略实盘的行：`live=True`（symbol 是策略名，`file` 才是钥匙）
         if payload.get('live'):
             self._on_strategy_live_manage(payload)
-            self._on_strategy_manage({})
+            self._on_strategy_manage({'open': False})
             return
         if action == 'toggle':
             if payload.get('overlay'):
                 return               # 只读叠加没有 next 开关（前端也是禁用 ✓）
-            # ★ 针对**单个策略**改两个开关（存 tab info + 通知 runner ✓）
-            symbol = self._resolve_tab_symbol(
-                str(payload.get('symbol') or ''))
-            info = self.tabs.get(symbol) or {}
-            conf = dict(info.get('strategy_config') or {})
-            key = str(payload.get('key') or '')
-            if key in ('next_on_new_bar', 'run_next'):
-                conf[key] = bool(payload.get('value'))
-                info['strategy_config'] = conf
-                self.tabs[symbol] = info
-                runner = info.get('strategy_runner')
-                if runner is not None:
-                    runner.override = dict(conf)
-                self.push_log(
-                    f'策略 {symbol}：{key} = {conf[key]}', 'info')
+            key_name = str(payload.get('key') or '')
+            if key_name not in ('next_on_new_bar', 'run_next'):
+                self._on_strategy_manage({'open': False})
+                return
+            value = bool(payload.get('value'))
+            if payload.get('local'):
+                # ★ 本地策略：按 key（页签 id）/ page / symbol 找到记录 ✓
+                strategies = getattr(self, '_local_strategies', {}) or {}
+                row_key = str(payload.get('row_key') or '')
+                symbol = str(payload.get('symbol') or '')
+                rec_key = ''
+                record = None
+                for candidate in (row_key, page, symbol):
+                    if candidate and candidate in strategies:
+                        rec_key, record = candidate, strategies.get(candidate)
+                        break
+                if record is None:
+                    for cand_key, cand in list(strategies.items()):
+                        cand = cand or {}
+                        if ((page and str(cand.get('page') or cand_key) == page)
+                                or (symbol and symbol in (
+                                    str(cand.get('symbol') or ''),
+                                    str(cand.get('name') or ''),
+                                    str(cand_key)))):
+                            rec_key, record = str(cand_key), cand
+                            break
+                if record is not None:
+                    conf = dict(record.get('strategy_config') or {})
+                    conf[key_name] = value
+                    record['strategy_config'] = conf
+                    label = str(record.get('name') or '')
+                    runner_rec = (getattr(self, '_local_runners', {}) or {}).get(label)
+                    runner = (runner_rec or {}).get('runner') if isinstance(
+                        runner_rec, dict) else None
+                    if runner is not None:
+                        runner.override = dict(conf)
+                    self.push_log(
+                        f'策略 {label or rec_key}：{key_name} = {value}', 'info')
+            else:
+                symbol = self._resolve_tab_symbol(
+                    str(payload.get('symbol') or ''))
+                info = (self._page_info(page, symbol) if page
+                        else (self.tabs.get(symbol) or {}))
+                if cell > 0:
+                    layout = dict(info.get('layout') or {})
+                    cells = layout.get('cells') or []
+                    cell_info = None
+                    if isinstance(cells, dict):
+                        value_cell = cells.get(str(cell))
+                        if value_cell is None:
+                            value_cell = cells.get(cell)
+                        cell_info = value_cell if isinstance(value_cell, dict) else None
+                    elif isinstance(cells, list) and cell < len(cells):
+                        value_cell = cells[cell]
+                        cell_info = value_cell if isinstance(value_cell, dict) else None
+                    if isinstance(cell_info, dict):
+                        conf = dict(cell_info.get('strategy_config') or {})
+                        conf[key_name] = value
+                        cell_info['strategy_config'] = conf
+                        layout['cells'] = cells
+                        info['layout'] = layout
+                        runner = cell_info.get('strategy_runner')
+                        if runner is not None:
+                            try:
+                                runner.override = dict(conf)
+                            except Exception:                    # noqa: BLE001
+                                ...
+                        self.push_log(
+                            f'策略 {cell_info.get("strategy") or symbol}：'
+                            f'{key_name} = {value}', 'info')
+                else:
+                    conf = dict(info.get('strategy_config') or {})
+                    conf[key_name] = value
+                    info['strategy_config'] = conf
+                    runner = info.get('strategy_runner')
+                    if runner is not None:
+                        try:
+                            runner.override = dict(conf)
+                        except Exception:                        # noqa: BLE001
+                            ...
+                    if page and page != f'chart:{symbol}':
+                        # PageInfo 直接写本页字典即可（`_page_info` 已返回本页）
+                        pass
+                    self.push_log(
+                        f'策略 {((info.get("strategy") or {}).get("name") or symbol)}：'
+                        f'{key_name} = {value}', 'info')
         elif action == 'delete':
             symbol = self._resolve_tab_symbol(
                 str(payload.get('symbol') or ''))
             if payload.get('local'):
                 if payload.get('overlay'):
                     # 只读叠加：按名字删（同名叠加在所有页一起清 ✓）
-                    self._remove_local_overlay(str(payload.get('key') or ''))
+                    self._remove_local_overlay(str(
+                        payload.get('key') or payload.get('row_key') or ''))
                 else:
                     # ★ 用行上的 `key`（页签 id / CSV 名）删；没有就退回 symbol ✓
-                    self._remove_local_strategy(
-                        str(payload.get('key') or symbol))
+                    self._remove_local_strategy(str(
+                        payload.get('key') or payload.get('row_key')
+                        or symbol))
+            elif payload.get('overlay'):
+                self._remove_realtime_overlay(
+                    str(payload.get('key') or payload.get('row_key') or ''),
+                    page)
             else:
-                self._remove_strategy_of(symbol)
+                self._remove_strategy_of(symbol, page=page)
         else:
             for key, name in (('next_on_new_bar', 'strategy_next_on_new_bar'),
                               ('run_next', 'strategy_run_next')):
                 if key in payload:
                     _prefs.set_setting(name, bool(payload.get(key)))
             self.push_log('策略运行设置已更新', 'success')
-        self._on_strategy_manage({})
+        self._on_strategy_manage({'open': False})
 
 
     def _on_strategy_live_start(self, payload) -> None:
@@ -179,10 +295,28 @@ class StrategyCommands:
         key = live_control.normalize(path)
         lives = self._live_map()
         known = lives.get(key)
+        # ★ 异步 stop 期间旧进程还没完全退出 → 不允许立即再起一个（双进程下单 ✗）
+        try:
+            stopping = self._live_stopping().get(key)
+        except Exception:                                    # noqa: BLE001
+            stopping = None
+        if stopping is not None and (getattr(stopping, 'stopping', False)
+                                     or getattr(stopping, 'running', False)):
+            self.push_log(
+                f'策略实盘：{os.path.basename(path)} 正在停止，请稍后重新启动',
+                'warning')
+            self._push_strategy_live('策略正在停止，请稍候再启动')
+            return
         if known is not None and getattr(known, 'running', False):
             self.push_log(
                 f'策略实盘：{os.path.basename(path)} 已在运行', 'warning')
             self._push_strategy_live()
+            return
+        if known is not None and getattr(known, 'stopping', False):
+            self.push_log(
+                f'策略实盘：{os.path.basename(path)} 正在停止，请稍后重新启动',
+                'warning')
+            self._push_strategy_live('策略正在停止，请稍候再启动')
             return
         # 崩了是否自动重启（默认不重启；可在 payload / 设置里打开 ✓）
         try:
@@ -203,7 +337,8 @@ class StrategyCommands:
         live = StrategyLive(self, path, payload.get('params') or {},
                             config=config)
         live.retry = bool(payload.get('retry', default_retry))
-        live.on_change = lambda: self._push_strategy_live()
+        live.on_change = lambda live_obj=live: self._strategy_live_changed(
+            live_obj)
         lives[key] = live
         self._strategy_live = live        # 兼容旧入口（最近一次启动的那个）
         status = live.start()
@@ -218,8 +353,75 @@ class StrategyCommands:
         self._push_strategy_live()
 
 
+    def _live_stopping(self) -> dict:
+        """正在异步停止的实盘实例（防重复启动；停干净后自动清理）✓"""
+        store = getattr(self, '_strategy_live_stopping', None)
+        if not isinstance(store, dict):
+            store = self._strategy_live_stopping = {}
+        for key, item in list(store.items()):
+            if not getattr(item, 'stopping', False) and not getattr(
+                    item, 'running', False):
+                store.pop(key, None)
+        return store
+
+    def _track_live_stopping(self, key: str, live) -> None:
+        try:
+            if key and (getattr(live, 'stopping', False)
+                        or getattr(live, 'running', False)):
+                self._live_stopping()[key] = live
+        except Exception:                                    # noqa: BLE001
+            ...
+
+    @staticmethod
+    def _stop_live_instance(live, *, wait: bool = False) -> None:
+        """兼容真实 StrategyLive（stop_wait）与测试 FakeLive（stop()）✓"""
+        if wait:
+            stopper = getattr(live, 'stop_wait', None)
+            if callable(stopper):
+                stopper()
+                return
+        live.stop()
+
+    def _strategy_live_changed(self, live=None) -> None:
+        """子进程状态变化（可能来自后台线程）→ 主线程发件箱推状态 ✓"""
+        try:
+            self._live_stopping()
+        except Exception:                                    # noqa: BLE001
+            ...
+        try:
+            self._push_strategy_live()
+        except Exception:                                    # noqa: BLE001
+            ...
+        if live is None:
+            return
+        try:
+            flag = getattr(live, 'stop_flag', None)
+            if bool(getattr(flag, 'is_set', lambda: False)()):
+                return                       # 正常停止（error 可能是停止过程噪音）✓
+            error = str(getattr(live, 'error', '') or '')
+            if (not error or bool(getattr(live, 'running', False))
+                    or getattr(live, '_notified_error', '') == error):
+                return
+            setattr(live, '_notified_error', error)
+            label = os.path.basename(str(getattr(live, 'file', '') or ''))
+            self.push_log(
+                f'策略实盘异常{"（" + label + "）" if label else ""}：{error}',
+                'error')
+            self.push_alert(
+                '策略实盘异常',
+                error,
+                detail=(f'{label} 的后台子进程已退出；'
+                        '查看「运行日志」确认原因，修好后重新启动实盘。'),
+                level='error')
+        except Exception:                                    # noqa: BLE001
+            ...
+
     def _on_strategy_live_stop(self, payload=None) -> None:
-        """停止策略实盘：带 `file` = 只停那一个；不带 = **停止并删除全部** ✓"""
+        """停止策略实盘：带 `file` = 只停那一个；不带 = **停止并删除全部** ✓
+
+        普通停止是**非阻塞**的（主线程只 terminate，后台线程收尾）；
+        `silent=True`（关程序）走 `stop_wait()` 确保子进程真的结束 ✓
+        """
         payload = payload or {}
         from . import live_control
         file = str(payload.get('file') or payload.get('path') or '')
@@ -231,20 +433,23 @@ class StrategyCommands:
         if (legacy is not None
                 and all(legacy is not item for item in lives.values())):
             try:
-                legacy.stop()
+                self._stop_live_instance(
+                    legacy, wait=bool(payload.get('wait')))
             except Exception:                                # noqa: BLE001
                 ...
             self._strategy_live = None
         if not targets:
             self._push_strategy_live()
             return
-        from . import live_control
-        silent = bool((payload or {}).get('silent'))
+        silent = bool(payload.get('silent'))
+        wait = bool(silent or payload.get('wait'))
         for name in targets:
             live = lives.pop(name, None)
             if live is not None:
                 try:
-                    live.stop()
+                    self._stop_live_instance(live, wait=wait)
+                    if not wait:
+                        self._track_live_stopping(name, live)
                     if not silent:
                         self._notify_strategy('stop', live, {'name': name})
                 except Exception as error:                   # noqa: BLE001
@@ -304,6 +509,59 @@ class StrategyCommands:
             'kind': kind,                     # strategy / indicator ✓
         })
 
+    def _reuse_realtime_strategy_prepared(self, symbol: str, info: dict,
+                                          cycle: int, page: str = ''):
+        """参数修改（`_params_update`）时复用当前策略的合约 K 线 ✓
+
+        参数修改只影响策略 `params`，不需要重新走完整 plan / 布局 / 合约解析 /
+        推送 K 线。直接用现有 runner 声明的合约重新取当前帧（含最新 K 线），
+        失败返回 None → 调用方回退完整 `_prepare_realtime_strategy()`。
+        """
+        info = info or {}
+        runner = info.get('strategy_runner')
+        if runner is None or not getattr(runner, 'strategy', None):
+            return None
+        try:
+            frame = self._strategy_frame(symbol, info, cycle)
+        except Exception:                                        # noqa: BLE001
+            frame = None
+        if frame is None:
+            return None
+        try:
+            symbols = [str(name) for name in (runner.update_symbols() or [])]
+        except Exception:                                        # noqa: BLE001
+            symbols = []
+        symbols = [name for name in symbols if name]
+        if not symbols:
+            symbols = [symbol]
+        # 主合约保持当前 symbol 对应的真实名字优先
+        frames: list = []
+        if symbols[0] == symbol:
+            frames.append((symbol, frame))
+        for name in symbols:
+            if name == symbol and frames:
+                continue
+            try:
+                item = self._strategy_frame(name, info, cycle)
+            except Exception:                                    # noqa: BLE001
+                item = None
+            if item is None:
+                if name == symbol:
+                    item = frame
+                else:
+                    return None
+            frames.append((name, item))
+        if not frames:
+            return None
+        contracts = [str(item) for item in
+                     (info.get('strategy_contracts') or [])] or [
+                         name for name, _frame in frames]
+        return {
+            'ok': True, 'frame': frames[0][1], 'frames': frames,
+            'symbol': str(frames[0][0] or symbol),
+            'contracts': contracts, 'cells': [],
+        }
+
     def _prepare_realtime_strategy(self, symbol: str, info: dict,
                                    path: str, cls, cycle: int,
                                    page: str = '') -> dict:
@@ -348,7 +606,7 @@ class StrategyCommands:
             except Exception:                                # noqa: BLE001
                 distinct = [str(name) for name, _frame in frames]
             if len(distinct) < need:
-                return {'ok': False,
+                return {'ok': False, 'retry': not frames,
                         'error': f'策略使用 klines1..klines{need} 写法（没有 '
                                  'get_kline 合约名）→ 必须先在图表里选好布局并'
                                  f'加载 {need} 个不同合约，再加策略；当前只有 '
@@ -461,7 +719,7 @@ class StrategyCommands:
         for _index, name in placements:
             frame = self._strategy_frame(name, info, cycle)
             if frame is None:
-                return {'ok': False,
+                return {'ok': False, 'retry': True,
                         'error': f'取不到合约 {name} 的 K 线（检查行情连接）'}
             frames.append((name, frame))
         info.pop('_strat_frame_cache', None)
@@ -503,9 +761,17 @@ class StrategyCommands:
         result = dict(item.get('result') or {})
         live = bool(item.get('live'))
         payload = dict(item.get('payload') or {})
+        params_override = (payload.get('strategy_params')
+                           if isinstance(payload.get('strategy_params'), dict)
+                           else None)
         page = str(payload.get('page') or '')
         info = (self._page_info(page, symbol_of) if page
                 else self.tabs.setdefault(symbol_of, {}))
+        # ★ 第 81 轮：结果对应某一轮 `_strat_job`；期间删除 / 替换策略 / 切页
+        #   后 job 已递增，迟到的旧结果直接丢弃，不能把旧策略挂回来 ✓
+        job = int(item.get('job') or 0)
+        if job and int(info.get('_strat_job') or 0) != job:
+            return
         cost = float(item.get('cost') or 0.0)
         if cost >= 1.0:
             self.push_log(f'[性能] 策略计算 {cost:.2f}s', 'info')
@@ -517,7 +783,7 @@ class StrategyCommands:
                     str(prepared.get('symbol') or symbol_of), 60,
                     live=live, api=None, account=None,
                     frames=prepared.get('frames') or None,
-                    fetch_frame=None)
+                    fetch_frame=None, params=params_override)
             except Exception as error:                           # noqa: BLE001
                 result = {'ok': False, 'items': [],
                           'error': f'{type(error).__name__}: {error}'}
@@ -545,9 +811,13 @@ class StrategyCommands:
                 retry_payload['_retry'] = attempts + 1
                 if page:
                     retry_payload['page'] = page
+                retry_job = job if job else int(info.get('_strat_job') or 0)
+                retry_payload['_retry_job'] = retry_job
                 self._strategy_retries.append({
                     'at': time.monotonic() + 2.0,
                     'payload': retry_payload,
+                    'guard_info': info,
+                    'guard_job': retry_job,
                 })
                 reason = ('K 线还没到齐' if lane_missing
                           else '首次计算没有产出')
@@ -577,12 +847,33 @@ class StrategyCommands:
                                 level='error')
             return
         # ★ 策略只保留 1 个（换策略 = 替换），指标**不动** ✓
-        info['strategy_items'] = list(result['items'])
-        info['strategy'] = {'name': result.get('name')
-                            or getattr(cls, '__name__', '策略'),
-                            'path': path}
-        info['strategy_runner'] = result.get('runner')
-        info['strategy_groups'] = dict(result.get('groups') or {})
+        strat_name = str(result.get('name')
+                         or getattr(cls, '__name__', '策略'))
+        strat_items = _tag_strategy_items(result.get('items'), strat_name)
+        strat_groups = _tag_strategy_groups(result.get('groups'), strat_name)
+        strat_params = (result.get('params')
+                        or params_override
+                        or _overlay.strategy_params_dict(None, cls))
+        strat_meta = (result.get('paramMeta')
+                      or _overlay.strategy_param_meta(cls, strat_params))
+        # ★ 第 80 轮：替换策略前清掉旧策略本拍还没推出去的延迟补丁 ✓
+        self._clear_pending_strategy_pushes(info)
+        info['strategy_items'] = strat_items
+        old_runner = info.get('strategy_runner')
+        new_runner = result.get('runner')
+        if (old_runner is not None and old_runner is not new_runner
+                and callable(getattr(old_runner, 'dispose', None))):
+            try:
+                old_runner.dispose()
+            except Exception:                                    # noqa: BLE001
+                ...
+        info['strategy'] = {'name': strat_name, 'path': path,
+                            'params': dict(strat_params or {}),
+                            'paramMeta': dict(strat_meta or {})}
+        info['strategy_runner'] = new_runner
+        info['_strat_live_gen'] = int(info.get('_strat_live_gen') or 0) + 1
+        info.pop('_strat_live_seq', None)
+        info['strategy_groups'] = strat_groups
         info['strategy_contracts'] = [
             str(entry) for entry in (prepared.get('contracts') or [])]
         info.pop('_strat_bar', None)
@@ -605,57 +896,85 @@ class StrategyCommands:
         # ★ 多布局：格 2..N 的策略线也要**立刻**推，不能等下一拍
         #   （以前只推主格 → 第一次加载只有主格有策略线 ✗）
         self._push_cell_indicators(symbol_of, info, page=page)
+        # 策略增删 → 同步策略行（策略管理 / 侧栏对象 / 页签）✓
+        self._push_strategy_manage_rows()
 
-    def _strategy_manage_rows(self) -> list[dict]:
-        """所有图表（含多布局每格）上的策略 → 「策略管理」弹窗的行 ✓"""
+    def _realtime_strategy_rows_for_page(self, page: str, symbol: str,
+                                         info: dict) -> list[dict]:
+        """单页（含多布局每格）的实时策略行；带 `page` 便于侧栏按页过滤 ✓"""
+        info = info or {}
+        page = str(page or '')
+        symbol = str(symbol or '')
         rows: list[dict] = []
-        for symbol, info in list((self.tabs or {}).items()):
-            info = info or {}
-            items = list(info.get('strategy_items') or [])
-            name = str((info.get('strategy') or {}).get('name') or '')
-            if not items and not name:
-                continue
+        items = list(info.get('strategy_items') or [])
+        name = str((info.get('strategy') or {}).get('name') or '')
+        if items or name:
             conf = dict(info.get('strategy_config') or {})
             rows.append({
-                'symbol': str(symbol),
+                'symbol': symbol,
                 'cell': 0,
+                'page': page,
                 'name': name or '策略',
                 'path': str((info.get('strategy') or {}).get('path') or ''),
                 'lines': len(items),
                 'next_on_new_bar': conf.get('next_on_new_bar', True) is not False,
                 'run_next': conf.get('run_next', True) is not False,
             })
-            # 多布局：每格可能有自己的策略（`layout.cells` 是 **list**：
-            # `[{'symbol':…, 'indicators':…}]`；旧代码当 dict 用 → 报
-            # `'list' object has no attribute 'get'` ✗）
-            layout = dict(info.get('layout') or {})
-            cells = layout.get('cells') or []
+        # 多布局：每格可能有自己的策略（`layout.cells` 是 **list**：
+        # `[{'symbol':…, 'indicators':…}]`；旧代码当 dict 用 → 报
+        # `'list' object has no attribute 'get'` ✗）
+        layout = dict(info.get('layout') or {})
+        cells = layout.get('cells') or []
 
-            def _cell_of(index: int) -> dict:
-                if isinstance(cells, dict):                                         # noqa: B023
-                    value = (cells.get(str(index)) if str(index) in cells           # noqa: B023
-                             else cells.get(index))                                 # noqa: B023
-                    return value if isinstance(value, dict) else {}
-                if isinstance(cells, list) and index < len(cells):                  # noqa: B023
-                    value = cells[index]                                            # noqa: B023
-                    return value if isinstance(value, dict) else {}
-                return {}
+        def _cell_of(index: int) -> dict:
+            if isinstance(cells, dict):                                         # noqa: B023
+                value = (cells.get(str(index)) if str(index) in cells           # noqa: B023
+                         else cells.get(index))                                 # noqa: B023
+                return value if isinstance(value, dict) else {}
+            if isinstance(cells, list) and index < len(cells):                  # noqa: B023
+                value = cells[index]                                            # noqa: B023
+                return value if isinstance(value, dict) else {}
+            return {}
 
-            for index, cell_symbol in enumerate(layout.get('symbols') or []):
-                cell_info = _cell_of(index)
-                cell_items = list(cell_info.get('strategy_items') or [])
-                cell_name = str((cell_info.get('strategy') or {}).get('name')
-                                or '')
-                if not cell_items and not cell_name:
-                    continue
-                rows.append({
-                    'symbol': str(cell_symbol or symbol),
-                    'cell': int(index),
-                    'name': cell_name or '策略',
-                    'path': str((cell_info.get('strategy') or {})
-                                .get('path') or ''),
-                    'lines': len(cell_items),
-                })
+        for index, cell_symbol in enumerate(layout.get('symbols') or []):
+            cell_info = _cell_of(index)
+            cell_items = list(cell_info.get('strategy_items') or [])
+            cell_name = str((cell_info.get('strategy') or {}).get('name')
+                            or '')
+            if not cell_items and not cell_name:
+                continue
+            cconf = dict(cell_info.get('strategy_config') or {})
+            rows.append({
+                'symbol': str(cell_symbol or symbol),
+                'cell': int(index),
+                'page': page,
+                'name': cell_name or '策略',
+                'path': str((cell_info.get('strategy') or {})
+                            .get('path') or ''),
+                'lines': len(cell_items),
+                'next_on_new_bar': cconf.get(
+                    'next_on_new_bar', True) is not False,
+                'run_next': cconf.get('run_next', True) is not False,
+            })
+        return rows
+
+    def _strategy_manage_rows(self) -> list[dict]:
+        """所有图表（含多布局每格）上的策略 → 「策略管理」弹窗 / 侧栏对象行 ✓"""
+        rows: list[dict] = []
+        for symbol, info in list((self.tabs or {}).items()):
+            rows.extend(self._realtime_strategy_rows_for_page(
+                f'chart:{symbol}', str(symbol), info or {}))
+        # ★ 同合约开多页（`chart:X~2`）的页级策略存在 `_page_infos` 里：
+        #   以前只遍历 `self.tabs` → 第二页的策略在策略管理 / 侧栏里看不到 ✗
+        canonical_pages = {f'chart:{key}' for key in (self.tabs or {})}
+        for page, info in list((getattr(self, '_page_infos', {}) or {}).items()):
+            page = str(page)
+            if page in canonical_pages:
+                continue
+            info = info or {}
+            symbol = str(info.get('symbol') or self._page_symbol(page) or '')
+            rows.extend(self._realtime_strategy_rows_for_page(
+                page, symbol, info))
         # 本地图表上的策略（`_local_strategies`）
         for key, record in list(
                 getattr(self, '_local_strategies', {}).items()):
@@ -663,36 +982,47 @@ class StrategyCommands:
             groups = record.get('groups') or {}
             lines = sum(len(group or []) for group in groups.values()) or len(
                 record.get('items') or [])
+            key_text = str(key)
+            conf = dict(record.get('strategy_config') or {})
             rows.append({
                 # ★ `key` = `_local_strategies` 的键（页签 id / CSV 名）→
                 #   删除必须用它（以前只发 symbol，页面记录删不掉 ✗）
-                'key': str(key),
-                'symbol': str(record.get('symbol') or key),
+                'key': key_text,
+                'symbol': str(record.get('symbol') or key_text),
                 'cell': 0,
+                'page': str(record.get('page') or (
+                    key_text if key_text.startswith('local:') else '')),
                 'name': str(record.get('name') or '策略'),
                 'path': str(record.get('path') or ''),
                 'lines': lines,
                 'local': True,
+                'next_on_new_bar': conf.get('next_on_new_bar', True) is not False,
+                'run_next': conf.get('run_next', True) is not False,
             })
-        # 只读叠加（`_local_overlays`）：可以删，但没有开关（不交易 ✓）
-        for page_key, records in list(
-                (getattr(self, '_local_overlays', {}) or {}).items()):
-            for record in records or []:
-                groups = record.get('groups') or {}
-                rows.append({
-                    'key': str(record.get('key')
-                               or record.get('name') or ''),
-                    'symbol': str(record.get('symbol') or ''),
-                    'cell': 0,
-                    'name': f"{record.get('name')}（只读叠加）",
-                    'path': str(record.get('path') or ''),
-                    'lines': sum(len(group or [])
-                                 for group in groups.values())
-                    or len(record.get('items') or []),
-                    'local': True,
-                    'overlay': True,
-                    'page': str(page_key),
-                })
+        # 只读叠加（本地 + 实时）：可以删，但没有开关（不交易 ✓）
+        for local_flag, store_name in ((True, '_local_overlays'),
+                                       (False, '_realtime_overlays')):
+            for page_key, records in list(
+                    (getattr(self, store_name, {}) or {}).items()):
+                for record in records or []:
+                    groups = record.get('groups') or {}
+                    rows.append({
+                        'key': str(record.get('key')
+                                   or record.get('name') or ''),
+                        'symbol': str(record.get('page_symbol')
+                                      or record.get('symbol') or ''),
+                        'cell': 0,
+                        'name': f"{record.get('name')}（只读叠加）",
+                        'path': str(record.get('path') or ''),
+                        'lines': sum(len(group or [])
+                                     for group in groups.values())
+                        or len(record.get('items') or []),
+                        'local': local_flag,
+                        'overlay': True,
+                        'page': str(page_key),
+                        'next_on_new_bar': True,
+                        'run_next': True,
+                    })
         # ★ 策略实盘（`Bt(live=True)` 常驻子进程）：一个文件一行，三个按钮
         #   （新K线next / 运行next / 删除=停止）与图表上的策略完全一样 ✓
         for item in self.strategy_live_items():
@@ -820,11 +1150,26 @@ class StrategyCommands:
                 f'策略 {cls.__name__} 加到图表失败：{result.get("error")}',
                 'error')
             return False
-        info['strategy_items'] = list(result['items'])
-        info['strategy'] = {'name': result.get('name') or cls.__name__,
-                            'path': path}
+        strat_name = str(result.get('name') or cls.__name__)
+        strat_params = (result.get('params')
+                        or _overlay.strategy_params_dict(None, cls))
+        # ★ 第 80 轮：替换策略前清掉旧策略本拍还没推出去的延迟补丁 ✓
+        self._clear_pending_strategy_pushes(info)
+        # ★ 第 81 轮：本地加策略 / 切合约重挂策略时也推进 job，让仍在后台跑的
+        #   旧策略初始计算结果返回后自动作废 ✓
+        info['_strat_job'] = int(info.get('_strat_job') or 0) + 1
+        info['strategy_items'] = _tag_strategy_items(result.get('items'),
+                                                     strat_name)
+        info['strategy'] = {'name': strat_name, 'path': path,
+                            'params': dict(strat_params or {}),
+                            'paramMeta': dict(result.get('paramMeta') or
+                                              _overlay.strategy_param_meta(
+                                                  cls, strat_params))}
         info['strategy_runner'] = result.get('runner')
-        info['strategy_groups'] = dict(result.get('groups') or {})
+        info['_strat_live_gen'] = int(info.get('_strat_live_gen') or 0) + 1
+        info.pop('_strat_live_seq', None)
+        info['strategy_groups'] = _tag_strategy_groups(
+            result.get('groups'), strat_name)
         info['strategy_contracts'] = [
             str(item) for item in (prepared.get('contracts') or [])]
         # 新策略 → 行情指纹作废，下一拍一定重算一次 ✓
@@ -841,12 +1186,17 @@ class StrategyCommands:
         return True
 
     def _update_strategy_items(self, symbol: str, info: dict, frame,
-                               main_symbol: str = '') -> None:
+                               main_symbol: str = '',
+                               defer_push: bool = False,
+                               page: str = '') -> None:
         """**策略指标增量更新**（每拍一次，最多 1 秒 ✓）
 
         `symbol` = tab 键（前端 page 路由）；`main_symbol` = 第 1 格真实合约
-        （自动布局后可能 ≠ tab 键）✓
+        （自动布局后可能 ≠ tab 键）；`page` = 具体页（同合约多页 `chart:X~2`）✓
+        `defer_push=True`：本轮先暂存策略补丁，等 `_refresh_indicators`
+        合并成单条指标补丁再推（第 51 轮）✓
         """
+        page_key = str(page or f'chart:{symbol}')
         runner = info.get('strategy_runner')
         if runner is None or not getattr(runner, 'strategy', None):
             return
@@ -888,6 +1238,51 @@ class StrategyCommands:
         info['_strat_at'] = now
         try:
             frames = self._strategy_update_frames(runner, focus, info, frame)
+        except Exception as error:                               # noqa: BLE001
+            self._report_strategy_runtime_error(
+                symbol, info, runner,
+                error=f'{type(error).__name__}: {error}')
+            return
+        # ★ Phase B：非实盘策略的 `advance()` + `collect_chart_model()` 放到
+        #   StrategyRunner 自己的后台线程（单任务 + 最新帧覆盖）；主线程只提交
+        #   快照，结果由 `_drain_strategy_results` 在下一拍应用 ✓
+        #   实盘（`runner.live`）仍同步串行，交易指令绝不跨线程并发。
+        async_enabled = str(
+            os.environ.get('MINIBT_DESK_STRATEGY_ASYNC', '')
+            or '').strip().lower() not in ('0', 'false', 'off', 'no')
+        submit = getattr(runner, 'submit_live_update', None)
+        if (async_enabled and not bool(getattr(runner, 'live', False))
+                and callable(submit)):
+            generation = int(info.get('_strat_live_gen') or 0) + 1
+            info['_strat_live_gen'] = generation
+
+            def _done(outcome, sym=symbol, info_ref=info, run=runner,
+                      gen=generation, main_frame=frame, focus_ref=focus,
+                      page_ref=page_key):
+                item = {
+                    'symbol': sym, 'info': info_ref, 'runner': run,
+                    'gen': gen, 'focus': focus_ref, 'frame': main_frame,
+                    'page': page_ref,
+                    'outcome': outcome,
+                }
+                lock = getattr(self, '_strategy_live_lock', None)
+                queue_ref = getattr(self, '_strategy_live_results', None)
+                if queue_ref is None:
+                    return
+                if lock is None:
+                    queue_ref.append(item)
+                    return
+                with lock:
+                    queue_ref.append(item)
+
+            try:
+                seq = submit(frames, _done)
+            except Exception:                                    # noqa: BLE001
+                seq = 0
+            if seq:
+                info['_strat_live_seq'] = int(seq)
+                return
+        try:
             if not runner.advance(frames):
                 # ★ `next()` 报错：**图表保持不动**（不清线 / 不删策略），
                 #   第一次弹窗 + 之后只写日志（用户要求 ✓）
@@ -895,17 +1290,40 @@ class StrategyCommands:
                 return
             from . import strategy_overlay as _overlay
             result = _overlay.collect_chart_model(runner, frame, None)
-            items = result.get('items') or []
-            groups = dict(result.get('groups') or {})
-            info['strategy_groups'] = groups
         except Exception as error:                               # noqa: BLE001
             self._report_strategy_runtime_error(
                 symbol, info, runner,
                 error=f'{type(error).__name__}: {error}')
             return
+        self._apply_strategy_refresh_result(
+            symbol, info, runner, result, frame, focus,
+            tagged_funcs=(_tag_strategy_items, _tag_strategy_groups),
+            defer_push=defer_push, page=page_key)
+
+    def _apply_strategy_refresh_result(self, symbol: str, info: dict,
+                                       runner, result: dict, frame,
+                                       focus: str = '',
+                                       tagged_funcs=None,
+                                       defer_push: bool = False,
+                                       page: str = '') -> None:
+        """应用一拍策略刷新结果（主线程：同步路径 / 后台完成都走这里 ✓）"""
+        page_key = str(page or f'chart:{symbol}')
+        tag_items, tag_groups = tagged_funcs or (
+            _tag_strategy_items, _tag_strategy_groups)
+        strat_name = str((info.get('strategy') or {}).get('name') or '')
+        items = tag_items((result or {}).get('items'), strat_name)
+        groups = tag_groups((result or {}).get('groups'), strat_name)
+        info['strategy_groups'] = groups
+        if (result or {}).get('params') is not None and isinstance(
+                info.get('strategy'), dict):
+            info['strategy']['params'] = dict(result.get('params') or {})
+            if result.get('paramMeta') is not None:
+                info['strategy']['paramMeta'] = dict(
+                    result.get('paramMeta') or {})
         if not items:
             return
         # ★ 主图这一格用**属于主图合约**的那一组（不是“线最多的一组”）✓
+        focus = str(focus or symbol or '')
         try:
             from .strategy_runner import _same_contract, _same_underlying
             for key, group in (groups or {}).items():
@@ -915,10 +1333,104 @@ class StrategyCommands:
                     break
         except Exception:                                        # noqa: BLE001
             ...
-        info['strategy_items'] = list(items)
-        self.push(self.indicator_payload(symbol))
+        strat_name = str((info.get('strategy') or {}).get('name') or '')
+        tagged = tag_items(items, strat_name)
+        info['strategy_items'] = tagged
+        # ★ 快速路径：复用上一份完整指标集，只替换策略线 → `_push_indicator`
+        #   压成 `mode=last` 只发最后 1 点；以前每秒重建整份 `indicator_payload`
+        #   （同步 worker 重算内置指标 + 又来一遍完整库重算）拖慢策略刷新 ✗
+        # 策略线必须每拍都推（新 K 线时 `_refresh_indicators` 的尾部增量
+        # 路径不包含策略线 → 跳过会把策略线停在上一根 ✗）
+        payload = self._strategy_refresh_payload(
+            symbol, info, tagged, page=page_key)
+        if payload is None:
+            payload = self.indicator_payload(
+                symbol, frame=frame, page=page_key)
+        if defer_push:
+            # ★ 第 51 轮：和本轮 `_refresh_indicators` 合并成一条补丁再推 ✓
+            info['_pending_strategy_payload'] = payload
+        else:
+            self._push_indicator(payload, info)
         # ★ 多布局：第 2..N 格各自的策略线（按组合约对回格子 ✓）
-        self._push_strategy_cells(symbol, info, groups)
+        if defer_push:
+            info['_defer_strategy_cells'] = True
+        try:
+            self._push_strategy_cells(
+                symbol, info, groups, page=page_key)
+        finally:
+            info.pop('_defer_strategy_cells', None)
+
+    def _strategy_refresh_payload(self, symbol: str, info: dict,
+                                  tagged: list,
+                                  page: str = '') -> dict[str, Any] | None:
+        """策略刷新用的轻量补丁载荷（复用缓存指标项，不重算指标）✓"""
+        if not isinstance(info, dict) or not tagged:
+            return None
+        if info.get('research_layers'):
+            return None
+        prev = list(info.get('_ind_full_items') or [])
+        bound = str(info.get('_ind_full_symbol') or '')
+        data_symbol = self._info_data_symbol(info, symbol)
+        if bound and bound != data_symbol:
+            prev = []
+        if not prev:
+            return None
+        # ★ 第 69 轮：只读叠加线的 key 也是 `editor:*`，但不是当前策略线 →
+        #   以前被这里一并过滤 → 策略每拍刷新都会把只读叠加从补丁里抹掉
+        #   （第 3 页单格同时挂策略 + 只读叠加时交替闪没，实机探针复现）✓
+        # ★ 第 78 轮：直接按**最新**叠加记录重取本格叠加线（不再复用 prev
+        #   里的旧叠加快照）；否则异步叠加更新被延迟合并时，策略载荷仍带旧值 ✓
+        _strategy_keys = {str(item.get('key') or '') for item in tagged
+                          if isinstance(item, dict)}
+        page_key = str(page or f'chart:{symbol}')
+        layout_now = info.get('layout') or {}
+        layout_cells_now = layout_now.get('cells') or []
+        cell0_symbol = ''
+        if layout_cells_now and isinstance(layout_cells_now[0], dict):
+            cell0_symbol = str(layout_cells_now[0].get('symbol') or '')
+        if not cell0_symbol:
+            syms_now = [str(x or '') for x in (layout_now.get('symbols') or [])]
+            cell0_symbol = syms_now[0] if syms_now else str(symbol or '')
+        overlay_items: list = []
+        try:
+            overlay_records = self._realtime_overlay_records(symbol, page_key)
+            overlay_meta = self._overlay_metadata(overlay_records)
+            for rec in overlay_records:
+                overlay_items += self._overlay_lines_for(
+                    rec, symbol, cell0_symbol or symbol)
+        except Exception:                                    # noqa: BLE001
+            overlay_meta = []
+        if not overlay_items:
+            # 兼容未登记 `_realtime_overlays` 的旧路径 / 测试：沿用缓存里的旧叠加
+            overlay_items = [item for item in prev
+                             if isinstance(item, dict)
+                             and (item.get('strategyOverlay')
+                                  or item.get('strategyOverlayKey'))]
+        overlay_items = [item for item in overlay_items
+                         if str(item.get('key') or '') not in _strategy_keys]
+        others = [item for item in prev
+                  if isinstance(item, dict)
+                  and not str(item.get('key') or '').startswith('editor:')]
+        strat_obj = info.get('strategy')
+        strat_obj = strat_obj if isinstance(strat_obj, dict) else {}
+        name = str(strat_obj.get('name') or '')
+        if not name:
+            return None
+        payload: dict[str, Any] = {
+            'page': page_key,
+            'type': 'indicator',
+            'symbol': symbol,
+            'items': list(tagged) + overlay_items + others,
+            'overlays': overlay_meta,
+            'strategy': name,
+            'strategyPath': str(strat_obj.get('path') or ''),
+            'strategyParams': dict(strat_obj.get('params') or {}),
+            'strategyParamMeta': dict(strat_obj.get('paramMeta') or {}),
+            'strategyContracts': [
+                str(entry) for entry in (info.get('strategy_contracts') or [])
+            ],
+        }
+        return payload
 
 
     def _refresh_indicators(self, symbol: str, info: dict, bars: list,
@@ -934,6 +1446,10 @@ class StrategyCommands:
         * 没变化 / 半秒内重复 → 直接跳过。
         """
         if not info or not info.get('indicators') or not bars:
+            return
+        # ★ 添加指标的后台计算未完成 → 这一格先别重复算（避免双份结果 / 竞态）
+        add_busy = info.get('_ind_add_busy')
+        if isinstance(add_busy, dict) and add_busy.get(0):
             return
         # ★ 同一合约开了多页 → **每页各推一份**（策略按页不同 ✓）
         #   以前只推一份（不带 page）→ 前端广播给每页 → 第二页也长出第一页的策略 ✗
@@ -961,10 +1477,19 @@ class StrategyCommands:
                 return
             info['_ind_bar'] = key
             info['_ind_at'] = time.monotonic()
-            self.push(self.indicator_payload(
-                symbol, page=_page, frame_cycle=frame_cycle))
+            payload = self.indicator_payload(
+                symbol, page=_page, frame_cycle=frame_cycle)
+            if isinstance(info.get('_pending_strategy_payload'), dict):
+                info.pop('_pending_strategy_payload', None)
+                self._push_indicator(payload, info)
+            else:
+                self.push(payload)
             return
         cache = info.get('_ind_cache') or {}
+        data_symbol = self._info_data_symbol(info, symbol)
+        if cache and str(cache.get('symbol') or '') not in ('', data_symbol):
+            # ★ 第 64 轮：缓存对应的 cell0 合约已切换 → 不能继续走尾部增量 ✓
+            cache = {}
         cache_time = self._frame_stamp(frame) if frame is not None else 0
         same_sig = bool(
             cache and cache.get('sig') == self._indicator_sig(
@@ -989,20 +1514,33 @@ class StrategyCommands:
             # 完整库（custom）可能依赖整段历史；新 K 线直接走完整重算分支，
             # 避免只更新内置指标而把自定义指标落下 ✓
             _main, _sub, custom_keys = self._indicator_groups(info)
-            count = (None if custom_keys else
-                     self._indicator_tail_count(cache, frame, info))
-            if count is not None:
-                info['_ind_bar'] = key
-                info['_ind_at'] = now
-                if self._refresh_indicator_last(
-                        symbol, info, frame, count=count,
-                        frame_cycle=frame_cycle):
-                    return
+            # ★ 第 51 轮：内置 fast path 收敛。新 K 线 / 窗口滑动首拍不再走
+            #   复杂尾部增量（重复算尾巴、同根近似，且不更新 `_ind_full_items`
+            #   基线）→ 直接完整重算后交给 `_push_indicator` 统一差分
+            #   （自动得到 `mode='last'` / `dropBefore`，并同步完整基线）✓
+            #   仅当尚无完整基线（旧测试 / 恢复中间态）才保留兼容尾部路径。
+            if not custom_keys and not info.get('_ind_full_items'):
+                count = self._indicator_tail_count(cache, frame, info)
+                if count is not None:
+                    info['_ind_bar'] = key
+                    info['_ind_at'] = now
+                    if self._try_refresh_indicator_last(
+                            symbol, info, frame, count=count,
+                            frame_cycle=frame_cycle, page=_page):
+                        return
         if same_bar and frame is not None:
             # ★ 主图 / 副图 / VP / 表格 / 策略 __init__ 共用一个更新频率 ✓
             main, sub, custom = self._indicator_groups(info)
             interval_ms, custom_new_bar = self._indicator_intervals()
-            if now - float(info.get('_ind_at') or 0.0) < interval_ms / 1000.0:
+            # ★ 第 60 轮：本拍有暂存策略补丁（后台策略结果已在 tick 开头应用）
+            #   时，即使指标节流未到点，也要跑一次尾部增量与策略合并成同一条
+            #   补丁；否则 `_flush_deferred_indicator_pushes` 会单独推策略补丁，
+            #   稳态同一根 K 线下退化成「策略补丁 / 指标补丁」交替两条 ✗
+            has_pending_strategy = isinstance(
+                info.get('_pending_strategy_payload'), dict)
+            if (not has_pending_strategy
+                    and now - float(info.get('_ind_at') or 0.0)
+                    < interval_ms / 1000.0):
                 return
             info['_ind_bar'] = key
             info['_ind_at'] = now
@@ -1013,13 +1551,17 @@ class StrategyCommands:
                 #   算完的完整版**交替**到达（条数不同 → 压缩不成增量）→ 每拍
                 #   一次全量 `apply()` → 图表 / 箭头 / 图例闪 ✗
                 #   （用户 2026-11-23 实测：G_Channels / EnvelopeRSISignals 闪）
-                self.indicator_payload(symbol, frame=frame, page=_page)
+                payload_sync = self.indicator_payload(
+                    symbol, frame=frame, page=_page)
+                if payload_sync and not payload_sync.get('pending'):
+                    info.pop('_pending_strategy_payload', None)
+                    self._push_indicator(payload_sync, info)
                 return
             # 没有完整库（或开启「只在新 K 线」）→ 主/副图只推最后一点
             due = list(main) + list(sub)
-            if due and self._refresh_indicator_last(
+            if due and self._try_refresh_indicator_last(
                     symbol, info, frame, keys=set(due),
-                    frame_cycle=frame_cycle):
+                    frame_cycle=frame_cycle, page=_page):
                 return
             # 缓存不匹配 / 自定义指标只在新股更新 → 下一拍再试
             if custom and custom_new_bar:
@@ -1032,7 +1574,89 @@ class StrategyCommands:
         if payload.get('pending'):
             # ★ 同上：有完整库时等后台那一份（带全部线），别推"缺项全量"✗
             return
-        self.push(payload)
+        info.pop('_pending_strategy_payload', None)
+        self._push_indicator(payload, info)
+
+    def _try_refresh_indicator_last(self, symbol: str, info: dict, frame,
+                                    keys=None, count: int = 1,
+                                    frame_cycle: int = 0,
+                                    page: str = '') -> bool:
+        """同根尾部增量；若本轮有暂存策略补丁 → 合成一条统一补丁推 ✓"""
+        pending = info.get('_pending_strategy_payload')
+        if not isinstance(pending, dict):
+            return self._refresh_indicator_last(
+                symbol, info, frame, keys=keys, count=count,
+                frame_cycle=frame_cycle, page=page)
+        captured: list = []
+        if not self._refresh_indicator_last(
+                symbol, info, frame, keys=keys, count=count,
+                frame_cycle=frame_cycle, page=page,
+                defer_updates=captured):
+            return False
+        merged = self._merge_strategy_and_last_updates(
+            pending, info, captured)
+        info.pop('_pending_strategy_payload', None)
+        self._push_indicator(merged, info)
+        return True
+
+    @staticmethod
+    def _merge_strategy_and_last_updates(pending_payload, info: dict,
+                                         updates) -> dict:
+        """把策略刷新后的完整 items + 指标尾部更新合成一份完整载荷 ✓"""
+        cache = info.get('_ind_cache') or {}
+        cache_items = {
+            str(item.get('key') or ''): item
+            for item in (cache.get('items') or [])
+            if isinstance(item, dict)}
+        updated = {str(entry.get('key') or '')
+                   for entry in (updates or []) if isinstance(entry, dict)}
+        items: list = []
+        present: set = set()
+        for item in list((pending_payload or {}).get('items') or []):
+            if not isinstance(item, dict):
+                items.append(item)
+                continue
+            key = str(item.get('key') or '')
+            if key in updated and key in cache_items:
+                items.append(cache_items[key])
+            else:
+                items.append(item)
+            present.add(key)
+        for key in updated:
+            if key not in present and key in cache_items:
+                items.append(cache_items[key])
+        payload = dict(pending_payload or {})
+        payload['items'] = items
+        return payload
+
+    def _flush_deferred_indicator_pushes(self) -> None:
+        """补发本轮未合并的策略补丁（隐藏页 / 无指标 / 刷新中断时）✓"""
+        seen: set = set()
+        infos: list = []
+        for store in (getattr(self, 'tabs', None),
+                      getattr(self, '_page_infos', None)):
+            if isinstance(store, dict):
+                infos.extend(store.values())
+        for info in infos:
+            if not isinstance(info, dict) or id(info) in seen:
+                continue
+            seen.add(id(info))
+            # ★ 第 60 轮：行情版本未变的版本跳过拍先不单独推策略补丁，留给
+            #   下一次真实刷新与指标尾部增量合并（只有无指标页立即补发兜底）✓
+            if info.get('_ind_defer_hold') and info.get('indicators'):
+                continue
+            payload = info.pop('_pending_strategy_payload', None)
+            if not isinstance(payload, dict):
+                continue
+            try:
+                self._push_indicator(payload, info)
+            except Exception as error:                           # noqa: BLE001
+                try:
+                    self.push_log(
+                        f'策略指标补丁发送失败：{error!r}', 'warning')
+                except Exception:                                # noqa: BLE001
+                    ...
+
 
     def _check_strategy_data_names(self, runner, result) -> None:
         """策略里 `get_kline(LocalDatas.xxx)` 的 xxx 必须**真的存在** ✓
@@ -1168,16 +1792,21 @@ class StrategyCommands:
         return bad
 
     def _push_strategy_cells(self, symbol: str, info: dict,
-                             groups=None) -> None:
+                             groups=None, page: str = '',
+                             defer_push: bool = False) -> None:
         """多布局：把策略线按合约推到第 2..N 格 ✓
 
         * `groups` = `{合约: 线}`（不传就用 `info['strategy_groups']`）；
         * 策略合约数 **小于** 格子数时，多出来的格子**不画策略线**
           （用户要求：多余格保持原样 ✓）。
+        * ``defer_push``（tick 开头应用异步策略结果）：暂存每格补丁，由本拍
+          ``_push_cell_bars_pages`` 的完整格子补丁合并推送；末尾
+          ``_flush_deferred_strategy_cells`` 只补推没被覆盖的格子 ✓
         """
         cells = (info.get('layout') or {}).get('cells') or []
         if len(cells) <= 1:
             return
+        defer_push = bool(defer_push or info.get('_defer_strategy_cells'))
         groups = dict(groups or info.get('strategy_groups') or {})
         strat_name = str((info.get('strategy') or {}).get('name') or '')
         contracts = [str(item) for item in
@@ -1195,22 +1824,102 @@ class StrategyCommands:
             if not contracts or index < len(contracts):
                 for key, value in groups.items():
                     if _same_c(key, cell_symbol) or _same_u(key, cell_symbol):
-                        group = value
+                        group = _tag_strategy_items(value, strat_name)
                         break
+            # ★ 第 57 轮：这一格没有策略线（策略只跑在 cell0 另一合约）时不要
+            #   每拍跟着推一份完整指标补丁 → 和 `_push_cell_bars` 的补丁重复，
+            #   每拍同页同格发 2 条、白做序列重绘。曾有过策略线时（prev=True）
+            #   再推一次空组用于清除图例残留 ✓
+            strat_flags = info.setdefault('_cell_strategy', {})
+            prev_has = bool(strat_flags.get(index))
+            if not group and not prev_has and cell_symbol != symbol:
+                continue
+            strat_flags[index] = bool(group)
+            # ★ 第 76 轮：本格只读叠加也必须拼进策略刷新补丁；否则前端
+            #   非 `mode='last'` 整包 apply 会把 cell1/cellN 的叠加线抹掉 ✗
+            page_key = str(page or f'chart:{symbol}')
+            cell_overlays = self._realtime_overlay_records(symbol, page_key)
+            cell_overlay_items: list = []
+            for overlay_rec in cell_overlays:
+                cell_overlay_items += self._overlay_lines_for(
+                    overlay_rec, symbol, cell_symbol)
+            overlay_keys = {str(item.get('key') or '')
+                            for item in cell_overlay_items}
             # ★ 这一格的指标线（`_cell_indicator_payload` 缓存的那份）：
-            #   有缓存就拼成完整补丁（策略线 + 指标线）整包推；没有就只推
-            #   策略线 + `strategyOnly`（前端保留原有指标 ✓）—— 两条路都不会
-            #   把对方的线清掉，主图均线与 ADX 副图不再轮流消失 ✗→✓
+            #   有缓存就拼成完整补丁（策略线 + 本格只读叠加 + 指标线）整包推；
+            #   没有就只推策略线 + 叠加 + `strategyOnly`（前端保留原有非
+            #   策略指标 ✓）—— 两条路都不会把对方的线清掉 ✓
             cached = (info.get('_cell_items') or {}).get(index)
-            self.push({
+            cached_items = [
+                item for item in (list(cached) if cached is not None else [])
+                if not (isinstance(item, dict) and (
+                    item.get('strategyOverlay')
+                    or item.get('strategyOverlayKey')
+                    or str(item.get('key') or '') in overlay_keys))
+            ]
+            payload = {
                 'type': 'indicator', 'symbol': symbol, 'cell': index,
-                'items': (list(cached) if cached is not None else [])
-                + list(group or []),
+                'items': (list(group or []) + cell_overlay_items
+                          + cached_items),
+                'overlays': self._overlay_metadata(cell_overlays),
                 'strategy': strat_name,
                 'strategyOnly': cached is None,
                 'pending': bool((info.get('_cell_pending') or {}).get(index)),
                 'strategyContracts': contracts,
-            })
+            }
+            if page:
+                payload['page'] = page
+            if defer_push:
+                # 本拍稍后 `_push_cell_bars_pages` 会推同样（或更新）的完整
+                # 格子补丁 → 先暂存，避免同格同拍两条全量补丁 ✓
+                pending = info.get('_cell_strategy_pending')
+                if not isinstance(pending, dict):
+                    pending = info['_cell_strategy_pending'] = {}
+                pending[index] = payload
+                deferred = getattr(self, '_cell_strategy_deferred', None)
+                if not isinstance(deferred, list):
+                    deferred = self._cell_strategy_deferred = []
+                deferred.append((info, index))
+                continue
+            self.push(payload)
+
+    def _flush_deferred_strategy_cells(self) -> None:
+        """tick 末尾兜底：本拍 `_push_cell_bars_pages` 没覆盖到的策略格补丁才推 ✓"""
+        deferred = getattr(self, '_cell_strategy_deferred', None)
+        if not isinstance(deferred, list) or not deferred:
+            return
+        self._cell_strategy_deferred = []
+        seen: set = set()
+        for info, index in deferred:
+            if not isinstance(info, dict):
+                continue
+            key = (id(info), int(index))
+            if key in seen:
+                continue
+            seen.add(key)
+            pending = info.get('_cell_strategy_pending')
+            if not isinstance(pending, dict):
+                continue
+            payload = pending.pop(int(index), None)
+            if not isinstance(payload, dict):
+                continue
+            try:
+                self.push(payload)
+            except Exception as error:                           # noqa: BLE001
+                self.push_log(f'策略格延迟推送失败：{error!r}', 'warning')
+        for info, _index in deferred:
+            if isinstance(info, dict):
+                pending = info.get('_cell_strategy_pending')
+                if isinstance(pending, dict) and not pending:
+                    info.pop('_cell_strategy_pending', None)
+
+    def _clear_pending_strategy_pushes(self, info: dict) -> None:
+        """清掉某页本拍尚未推送的策略延迟载荷（替换 / 删除策略前调用）✓"""
+        if not isinstance(info, dict):
+            return
+        info.pop('_pending_strategy_payload', None)
+        info.pop('_cell_strategy_pending', None)
+        info.pop('_defer_strategy_cells', None)
 
     def _remove_strategy_of(self, symbol: str, page: str = '') -> bool:
         """删掉某个 tab 上的策略（**所有布局格**，指标保留 ✓）
@@ -1223,7 +1932,25 @@ class StrategyCommands:
         name = str((info.get('strategy') or {}).get('name', ''))
         removed = bool(info.get('strategy_items') or info.get('strategy')
                        or info.get('strategy_runner'))
+        old_runner = info.get('strategy_runner')
+        if old_runner is not None:
+            dispose = getattr(old_runner, 'dispose', None)
+            if callable(dispose):
+                try:
+                    dispose()
+                except Exception:                            # noqa: BLE001
+                    ...
         info['strategy_items'] = []
+        info['_strat_live_gen'] = int(info.get('_strat_live_gen') or 0) + 1
+        info.pop('_strat_live_seq', None)
+        # ★ 第 79/80 轮：删除策略时清掉本拍还没推出去的延迟策略载荷
+        #   （cell0 `_pending_strategy_payload` / 多格 `_cell_strategy_pending`），
+        #   否则 tick 末尾兜底会把已删除的策略线又画回去 ✗
+        self._clear_pending_strategy_pushes(info)
+        info.pop('_cell_strategy', None)
+        # ★ 第 81 轮：删除策略时推进 `_strat_job`，正在后台计算的初始策略结果
+        #   返回后会因 job 不匹配被丢弃，不会把刚删掉的策略又挂回来 ✓
+        info['_strat_job'] = int(info.get('_strat_job') or 0) + 1
         for key in ('strategy', 'strategy_runner', 'strategy_groups',
                     'strategy_config', '_strat_stamp', '_strat_at',
                     '_strat_frame_cache', '_strat_error',
@@ -1259,6 +1986,8 @@ class StrategyCommands:
             self.push({**self._page_tag(page),
                        'type': 'indicator', 'symbol': symbol, 'cell': index,
                        'items': [], 'strategy': '', 'strategyOnly': True})
+        if removed:
+            self._push_strategy_manage_rows()
         return removed
 
 
@@ -1539,6 +2268,7 @@ class StrategyCommands:
                                        if lives else None)
                 try:
                     live.stop()
+                    self._track_live_stopping(key, live)
                 except Exception as error:                   # noqa: BLE001
                     self.push_log(f'停止策略实盘失败：{error!r}', 'warning')
             try:
@@ -1736,12 +2466,17 @@ class StrategyCommands:
         """**后台线程**：跑一遍策略（只计算；结果交回主线程应用 ✓）"""
         from . import strategy_overlay as _overlay
         started = time.monotonic()
+        params_in = None
+        if isinstance(payload, dict) and isinstance(
+                payload.get('strategy_params'), dict):
+            params_in = dict(payload.get('strategy_params') or {})
         try:
             result = _overlay.run_overlay(
                 prepared.get('frame'), cls,
                 str(prepared.get('symbol') or symbol), int(cycle or 60),
                 live=live, api=api, account=account,
-                frames=frames or None, fetch_frame=fetch)
+                frames=frames or None, fetch_frame=fetch,
+                params=params_in)
         except Exception as error:                               # noqa: BLE001
             result = {'ok': False, 'items': [],
                       'error': f'{type(error).__name__}: {error}'}
@@ -1780,9 +2515,32 @@ class StrategyCommands:
                 _same_c = _same_u = lambda *_a: False        # type: ignore
             for key, value in groups.items():
                 if _same_c(key, cell_symbol) or _same_u(key, cell_symbol):
-                    group = list(value or [])
+                    group = _tag_strategy_items(list(value or []), name)
                     break
         return group, name, contracts
+
+    def _cell_has_strategy(self, info: dict, index: int,
+                           cell_symbol: str, tab_symbol: str = '') -> bool:
+        """这一格是否真的有策略线（按格判断，不再用页面级 strategy 一刀切）✓
+
+        * 页面没有策略 → False；
+        * 策略合约数不足（`index >= len(contracts)`）→ 该格无策略线 → False；
+        * 同合约重复格（`cell_symbol == 主 tab`）保持旧行为：有策略页面时
+          不走尾增量（该格策略图例 / 线仍按整推维护，兼容既有行为）；
+        * 策略组按 underlying 匹配到别的合约格 → 真有线 → True；
+        * 计算异常保守返回 True（宁可不压增量，也不能漏策略线）。
+        """
+        if not (info.get('strategy') or info.get('strategy_groups')):
+            return False
+        try:
+            main_symbol = str(tab_symbol or info.get('symbol') or '')
+            if cell_symbol and main_symbol and cell_symbol == main_symbol:
+                return True
+            group, _name, _contracts = self._cell_strategy_group(
+                info, index, cell_symbol)
+            return bool(group)
+        except Exception:                                        # noqa: BLE001
+            return True
 
     def _check_strategy_errors(self) -> None:
         """每 30s 看一次策略实盘状态：error 变了就推（规则可关 ✓）"""
@@ -1846,11 +2604,19 @@ class StrategyCommands:
         self._strategy_retries = [item for item in self._strategy_retries
                                   if item not in due]
         for item in due:
-            path = str((item.get('payload') or {}).get('path') or '')
+            payload = dict(item.get('payload') or {})
+            path = str(payload.get('path') or '')
             if path and path in self._strat_blocked:
                 continue                  # 超时被暂停的策略不自动重试 ✓
+            # ★ 第 82 轮：排队期间删除 / 替换策略 → 本页 `_strat_job` 变了，
+            #   旧重试丢弃（`_on_editor_add_indicator` 内还有一次目标页校验）✓
+            guard_info = item.get('guard_info')
+            if isinstance(guard_info, dict) and (
+                    int(guard_info.get('_strat_job') or 0)
+                    != int(item.get('guard_job') or 0)):
+                continue
             try:
-                self._on_editor_add_indicator(dict(item.get('payload') or {}))
+                self._on_editor_add_indicator(payload)
             except Exception as error:                           # noqa: BLE001
                 self.push_log(f'策略延迟重试失败：{error!r}', 'warning')
 
@@ -1871,13 +2637,86 @@ class StrategyCommands:
                                 self.tab_length(info))
         except Exception:                                        # noqa: BLE001
             return None
-        return frame if frame is not None and len(frame) else None
+        if frame is None or len(frame) == 0:
+            return None
+        # ★ 占位表（历史还在下载）不是有效 K 线：别拿全 NaN 帧跑策略
+        #   （算出来全是空线 → 重启恢复时策略看起来“没加载” ✗）
+        try:
+            from .kline_utils import kline_signature as _kline_sig
+            if _kline_sig(frame)[0] <= 0:
+                return None
+        except Exception:                                        # noqa: BLE001
+            ...
+        return frame
 
 
-    def _drain_strategy_results(self) -> None:
-        """主线程：把后台算好的策略结果应用上去（写 tab / 推补丁）✓"""
+    def _drain_strategy_results(self, _defer: bool = False) -> None:
+        """主线程：把后台算好的策略结果应用上去（写 tab / 推补丁）✓
+
+        `_defer=True`（tick 内）：暂存策略补丁，和同拍指标刷新合并一条推送 ✓
+        """
+        # ★ 只读叠加后台结果（本地 / 实时 / 实时刷新）✓
+        try:
+            self._drain_overlay_results(_defer=bool(_defer))
+        except Exception as error:                           # noqa: BLE001
+            self.push_log(f'只读叠加结果处理失败：{error!r}', 'warning')
+        # ★ Phase B：后台每拍策略结果（可能一次积压多拍 → 只应用最新 seq ✓）
+        live_queue = getattr(self, '_strategy_live_results', None)
+        if live_queue:
+            lock = getattr(self, '_strategy_live_lock', None)
+            if lock is not None:
+                with lock:
+                    live_items = list(live_queue)
+                    live_queue.clear()
+            else:
+                live_items = list(live_queue)
+                live_queue.clear()
+            for item in live_items:
+                try:
+                    info = item.get('info')
+                    runner = item.get('runner')
+                    if not isinstance(info, dict) or runner is None:
+                        continue
+                    # ★ 第 82 轮：页面关闭 / 重建后旧 info 不再是当前页对象，
+                    #   即便 runner / gen 还匹配，也不能把旧线推到新页 ✓
+                    symbol = str(item.get('symbol') or '')
+                    page_key = str(item.get('page') or '')
+                    if page_key and page_key != f'chart:{symbol}':
+                        store = getattr(self, '_page_infos', None)
+                        if not isinstance(store, dict) or store.get(page_key) is not info:
+                            continue
+                    elif self.tabs.get(symbol) is not info:
+                        continue
+                    if info.get('strategy_runner') is not runner:
+                        continue
+                    if int(info.get('_strat_live_gen') or 0) != int(
+                            item.get('gen') or 0):
+                        continue
+                    outcome = item.get('outcome') or {}
+                    seq = int(outcome.get('seq') or 0)
+                    if seq and seq != int(info.get('_strat_live_seq') or 0):
+                        continue
+                    symbol = str(item.get('symbol') or '')
+                    if not outcome.get('ok'):
+                        self._report_strategy_runtime_error(
+                            symbol, info, runner,
+                            error=str(outcome.get('error') or
+                                      getattr(runner, 'error', '') or ''))
+                        continue
+                    result = outcome.get('result')
+                    if not isinstance(result, dict):
+                        continue
+                    self._apply_strategy_refresh_result(
+                        symbol, info, runner, result, item.get('frame'),
+                        str(item.get('focus') or symbol),
+                        defer_push=_defer,
+                        page=str(item.get('page') or ''))
+                except Exception as error:                       # noqa: BLE001
+                    self.push_log(f'策略后台结果应用失败：{error!r}', 'error')
         pending = list(getattr(self, '_strategy_results', []) or [])
         if not pending:
+            if not _defer:
+                self._flush_deferred_indicator_pushes()
             return
         self._strategy_results.clear()
         for item in pending:
@@ -1891,6 +2730,8 @@ class StrategyCommands:
                 self._apply_realtime_strategy_result(item)
             except Exception as error:                           # noqa: BLE001
                 self.push_log(f'策略结果应用失败：{error!r}', 'error')
+        if not _defer:
+            self._flush_deferred_indicator_pushes()
 
 
     def _cell0_strategy_items(self, info: dict, symbol: str) -> list:
@@ -1906,7 +2747,7 @@ class StrategyCommands:
         name = str((info.get('strategy') or {}).get('name') or '')
         cells = (info.get('layout') or {}).get('cells') or []
         if not name or len(cells) <= 1:
-            return items
+            return _tag_strategy_items(items, name)
         own = str(cells[0].get('symbol') or symbol)
         group, _n, _c = self._cell_strategy_group(info, 0, own)
         return list(group or [])
@@ -1968,24 +2809,66 @@ class StrategyCommands:
         return items
 
     def _restart_strategy_live_all(self) -> None:
-        """切账户后：按新账户重启所有策略实盘 ✓"""
-        for live in list(self._live_map().values()):
-            if not getattr(live, 'running', False):
-                continue
-            try:
-                live.stop()
-                live.start()
-            except Exception as error:                       # noqa: BLE001
-                self.push_log(f'切换账户重启策略实盘失败：{error!r}', 'warning')
+        """切账户后：按新账户重启所有策略实盘（真实进程放后台，不卡界面）✓"""
+        targets = [live for live in list(self._live_map().values())
+                   if getattr(live, 'running', False)]
+        if not targets:
+            return
+        # FakeLive（测试）没有 `stop_wait` → 保持同步，测试立即可断言 ✓
+        real = [live for live in targets
+                if callable(getattr(live, 'stop_wait', None))]
 
+        def run(seq) -> None:
+            for live in seq:
+                try:
+                    self._stop_live_instance(live, wait=True)
+                    live.start()
+                except Exception as error:                   # noqa: BLE001
+                    self.push_log(
+                        f'切换账户重启策略实盘失败：{error!r}', 'warning')
+            try:
+                self._push_strategy_live()
+            except Exception:                                # noqa: BLE001
+                ...
+
+        if real:
+            threading.Thread(target=run, args=(targets,),
+                             name='desk-live-restart', daemon=True).start()
+            return
+        run(targets)
+
+
+    def start_strategy_live(self, file: str, params=None, **kwargs):
+        """Python API：启动策略实盘（等价编辑器「策略实盘」，需要确认语义）✓
+
+        ``params`` 会覆盖策略类 `params`；kwargs 可传 `next_on_new_bar` /
+        `run_next` / `retry`。返回启动后的状态 dict（失败也可从 error 看原因）。
+        """
+        payload: dict[str, Any] = {
+            'file': str(file or ''), 'confirm': True,
+            'params': dict(params or {}) if isinstance(params, dict) else {},
+        }
+        for key in ('next_on_new_bar', 'run_next', 'retry'):
+            if key in kwargs:
+                payload[key] = kwargs[key]
+        self._on_strategy_live_start(payload)
+        try:
+            from . import live_control
+            live = self._live_map().get(live_control.normalize(str(file or '')))
+            if live is not None:
+                return live.status()
+        except Exception:                                    # noqa: BLE001
+            ...
+        return {'file': str(file or ''), 'running': False}
 
     def stop_strategy_live(self) -> None:
         """程序退出 / 关窗口时调用：停掉**所有**策略实盘（不再下单 ✓）
 
         ★ v1.3.7-102：`silent=True` —— 关窗口不是"用户停止策略"，
         不该推一条「策略停止」✗（用户实测：关 desk 也收到通知）
+        ``wait=True``：退出前等子进程真正结束（普通停止按钮不等待 ✓）。
         """
-        self._on_strategy_live_stop({'silent': True})
+        self._on_strategy_live_stop({'silent': True, 'wait': True})
 
 
     def strategy_chart_html(self, session_id: str, key: str,

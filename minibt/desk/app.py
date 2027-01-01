@@ -173,9 +173,9 @@ class Desk(DataHubCommands, QuoteCommands, ScreenerCommands, ChartCommands,
     _home_key: str = ''
     _account_keys: ClassVar[dict[str, str]] = {}
 
-    #: 支持的应用主题（v1.4.1+：多主题 + 跟随系统 ✓）
+    #: 支持的应用主题（v1.4.1+：多主题 + 跟随系统；2026-12-31：+ 自定义 ✓）
     THEME_SETTINGS = ('graphite', 'dark', 'light', 'nord',
-                      'solarized-light', 'system')
+                      'solarized-light', 'system', 'custom')
     DEFAULT_THEME = 'graphite'
 
     def __init__(self, *, title: str = 'minibt桌面端',

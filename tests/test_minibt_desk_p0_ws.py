@@ -158,6 +158,53 @@ def test_binary_patch_roundtrip_for_vp_matrix_and_series():
     assert item['vpTimes'][-1] == times[-1]
 
 
+def test_binary_patch_roundtrip_for_candle_indicator_data():
+    """蜡烛型指标的 `[time, [o,h,l,c]]` 不能按普通 pairs 压成 `[time, null]` ✓"""
+    data = [[1_700_000_000 + index * 60,
+             [100.0 + index, 102.0 + index, 99.0 + index, 101.0 + index]]
+            for index in range(150)]
+    patch = {
+        'type': 'local_indicator', 'symbol': 'test', 'cell': 0,
+        'page': 'local:2',
+        'items': [
+            {'key': 'pi:cat/StyleZoo_Candle:candles', 'kind': 'candles',
+             'data': data},
+            {'key': 'pta_cci:cci', 'kind': 'line',
+             'data': [[1_700_000_000 + index * 60, -50.0 + index]
+                      for index in range(150)]},
+        ],
+    }
+    frame = encode_binary_patch(patch)
+    assert frame is not None and frame.startswith(b'DSP1')
+    decoded = decode_binary_patch(frame)
+    assert decoded is not None
+    candle = decoded['items'][0]
+    assert candle['kind'] == 'candles'
+    assert len(candle['data']) == 150
+    assert candle['data'][0][1] == [100.0, 102.0, 99.0, 101.0]
+    assert candle['data'][-1][1] == [249.0, 251.0, 248.0, 250.0]
+    line = decoded['items'][1]
+    assert line['data'][-1] == [1_700_000_000 + 149 * 60, 99.0]
+
+
+def test_binary_batch_roundtrip_preserves_candles():
+    from minibt.desk.binary import decode_binary_batch, encode_binary_batch
+
+    data = [[1_700_000_000 + index * 60,
+             [10.0 + index, 12.0 + index, 9.0 + index, 11.0 + index]]
+            for index in range(130)]
+    patch = {'type': 'indicator', 'symbol': 'X',
+             'items': [{'key': 'ST:candles', 'kind': 'candles',
+                        'data': data}]}
+    frame = encode_binary_batch([patch])
+    assert frame is not None and frame.startswith(b'DSP2')
+    decoded = decode_binary_batch(frame)
+    assert len(decoded) == 1
+    rows = decoded[0]['items'][0]['data']
+    assert rows[-1] == [1_700_000_000 + 129 * 60,
+                        [139.0, 141.0, 138.0, 140.0]]
+
+
 def test_vp_bins_are_capped_at_500():
     import numpy as np
     from minibt.desk import indicator_catalog as cat

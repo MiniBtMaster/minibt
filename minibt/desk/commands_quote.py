@@ -45,6 +45,97 @@ class QuoteCommands:
             self._main_indices = picks[:4]
 
 
+    def _mark_main_rows(self, rows: list[dict]) -> list[dict]:
+        """「期货-主力」列表里的行打上 `main`（前端在代码 / 名称右上角标 M）✓
+
+        ⚠ 只加元数据，**绝不改 symbol 字符串**（改代码会让行情 / 图表订阅失效）
+        """
+        if (self.filter.get('type') or '') != 'CONT_MAIN':
+            return rows
+        out = []
+        for row in rows or []:
+            item = dict(row)
+            item['main'] = True
+            out.append(item)
+        return out
+
+
+    def _note_main_contracts(self, exchange: str, symbols) -> None:
+        """记录某交易所当前真实主力合约（替换旧主力，避免把过期合约也标 M）"""
+        clean = {str(symbol).strip() for symbol in (symbols or [])
+                 if str(symbol).strip()}
+        if not exchange or not clean:
+            return
+        mapping = getattr(self, '_main_by_exchange', None)
+        if mapping is None:
+            mapping = {}
+            self._main_by_exchange = mapping
+        mapping[str(exchange).upper()] = clean
+        self._main_symbols_cache = None
+
+
+    def main_contract_symbols(self) -> set[str]:
+        """当前各期货交易所的主力合约（真实合约代码，天勤 query_cont_quotes ✓）
+
+        行情报价 / 商品搜索 / 键盘精灵 / 图表左上角共用这一份集合；
+        `feed.contracts('CONT_MAIN', …)` 走异步缓存，首次为空时下一拍 pump
+        回来就会补上，因此空结果只缓存 0.5 秒。
+        """
+        now = time.monotonic()
+        cache = getattr(self, '_main_symbols_cache', None)
+        if isinstance(cache, tuple) and now < float(cache[0]):
+            return set(cache[1])
+        mapping = getattr(self, '_main_by_exchange', None)
+        if mapping is None:
+            mapping = {}
+            self._main_by_exchange = mapping
+        feeds: list[Any] = []
+        for feed in [getattr(self, 'futures', None),
+                     *(getattr(self, 'feeds', None) or [])]:
+            if feed is None or getattr(feed, 'kind', '') not in (
+                    'futures', 'ctp'):
+                continue
+            if any(feed is seen for seen in feeds):
+                continue
+            feeds.append(feed)
+        for exchange, _label in (
+                _symbols.DEFAULT_EXCHANGES.get('CONT_MAIN') or []):
+            ex = str(exchange).upper()
+            for feed in feeds:
+                try:
+                    if not getattr(feed, 'available', lambda: False)():
+                        continue
+                    getter = getattr(feed, 'contracts', None)
+                    if not callable(getter):
+                        continue
+                    rows = [str(symbol) for symbol in (
+                        getter('CONT_MAIN', ex) or []) if str(symbol).strip()]
+                except Exception:                                # noqa: BLE001
+                    rows = []
+                if rows:
+                    mapping[ex] = set(rows)
+                    break
+        out: set[str] = set()
+        for values in mapping.values():
+            out |= values
+        ttl = 15.0 if out else 0.5
+        self._main_symbols_cache = (now + ttl, frozenset(out))
+        return out
+
+
+    def _refresh_main_symbols_step(self) -> None:
+        """主力合约集合变化 → 下发给前端（图表左上角 M 标记实时更新 ✓）"""
+        symbols = self.main_contract_symbols()
+        signature = tuple(sorted(symbols))
+        last = getattr(self, '_main_symbols_sent', None)
+        if signature == last:
+            return
+        if not signature and last is None:
+            return
+        self._main_symbols_sent = signature
+        self.push(_protocol.patch_main_symbols(signature))
+
+
     def _quotes_blocked(self) -> bool:
         """数据请求是否处于「冷静期」（慢请求 → 先停几秒 ✓）
 
@@ -321,7 +412,7 @@ class QuoteCommands:
         """
         exchange = (self.filter.get('exchange') or '').upper()
         if not exchange:
-            return list(rows)
+            return self._mark_main_rows(list(rows))
         known = _symbols.known_exchanges()
         out = []
         for item in rows or []:
@@ -335,7 +426,7 @@ class QuoteCommands:
             if prefix in known and prefix != exchange:
                 continue          # 别的交易所的脏行 → 丢掉 ✓
             out.append(item)
-        return out
+        return self._mark_main_rows(out)
 
 
     def _cached_rows(self, allow_stale: bool = False) -> list[dict]:
@@ -406,6 +497,7 @@ class QuoteCommands:
         # ★ 先读本地符号（`TqApi` 启动时已下载）；没有再退回联网接口。
         #   联网接口（`query_quotes` / `query_cont_quotes`）在实盘里可能
         #   阻塞 30 秒 → 先用手上有的，别让界面卡住 ✗
+        live_contracts = False
         if isinstance(feed, FuturesFeed):
             # ① 本地符号字典（`query_quotes` 之后才有的缓存）✓
             symbols = list(feed.contracts_local(ins_class, exchange) or [])
@@ -417,6 +509,7 @@ class QuoteCommands:
             if not symbols:
                 try:
                     symbols = list(feed.contracts(ins_class, exchange) or [])
+                    live_contracts = bool(symbols)
                 except Exception as error:                       # noqa: BLE001
                     self.push_log(
                         f'{ins_class}/{exchange} 取合约失败：{error!r}',
@@ -427,6 +520,8 @@ class QuoteCommands:
                             '查询合约超时（tqsdk 30 秒）→ 再点一次「刷新」'
                             '，或直接打开图表', 'warning'))
                     symbols = []
+            if ins_class == 'CONT_MAIN' and live_contracts:
+                self._note_main_contracts(exchange, symbols)
         else:
             symbols = feed.contracts(ins_class, exchange)
         rows = []
@@ -439,7 +534,7 @@ class QuoteCommands:
         # ★ 名称**不再查** `query_symbol_info`（会把 tqsdk 的 ins_query
         #   通道搞乱 → 之后所有查询 30 秒超时，实盘实测 ✗）：
         #   报价里自带 `instrument_name`，行情一刷名称就补上了 ✓
-        return rows
+        return self._mark_main_rows(rows)
 
 
     def _push_cached_quotes(self, keys) -> None:
@@ -511,6 +606,11 @@ class QuoteCommands:
         if self.visible:
             self._push_cached_quotes(self.visible)
 
+
+    def _on_quote_chart(self, payload=None) -> None:
+        """行情报价「图表」视图：可见卡片迷你图数据通道 ✓"""
+        from .quote_chart import get_hub
+        get_hub(self).update(dict(payload or {}))
 
     def _on_quote_chips(self, payload=None) -> None:
         """重新下发报价页的类型 / 交易所 chips。
@@ -1936,6 +2036,7 @@ class QuoteCommands:
         'quote_heatmap': '_on_quote_heatmap',
         'heatmap_sources': '_on_heatmap_sources',
         'heatmap_audit': '_on_heatmap_audit',
+        'quote_chart': '_on_quote_chart',
     }
 
     def book_payload(self, symbol: str, feed=None,
@@ -2043,8 +2144,52 @@ class QuoteCommands:
             ...
         return payload
 
+    def _cached_spark_frame(self, symbol: str):
+        """已打开图表里的最新 K 线帧（spark 优先复用，免得再碰 tqsdk）✓"""
+        symbol = str(symbol or '')
+        if not symbol:
+            return None
+        try:
+            info = (getattr(self, 'tabs', None) or {}).get(symbol)
+            if isinstance(info, dict):
+                record = info.get('_last_frame')
+                if isinstance(record, (tuple, list)) and len(record) >= 3:
+                    frame = record[2]
+                    if frame is not None and len(frame):
+                        return frame
+            stores = []
+            for info in (getattr(self, 'tabs', None) or {}).values():
+                if isinstance(info, dict):
+                    stores.append(info)
+            for page, info in (getattr(self, '_page_infos', None)
+                               or {}).items():
+                if isinstance(info, dict):
+                    stores.append(info)
+            for info in stores:
+                layout = info.get('layout') or {}
+                cells = list(layout.get('cells') or [])
+                for index, cell in enumerate(cells):
+                    if not isinstance(cell, dict):
+                        continue
+                    if str(cell.get('symbol') or '') != symbol:
+                        continue
+                    record = (info.get('_cell_frames') or {}).get(index)
+                    if isinstance(record, (tuple, list)) and len(record) >= 3:
+                        frame = record[2]
+                        if frame is not None and len(frame):
+                            return frame
+                for record in (info.get('_cell_frames') or {}).values():
+                    if isinstance(record, (tuple, list)) and len(record) >= 3 \
+                            and str(record[0] or '') == symbol:
+                        frame = record[2]
+                        if frame is not None and len(frame):
+                            return frame
+        except Exception:                                    # noqa: BLE001
+            return None
+        return None
+
     def spark_values(self, symbol: str, points: int = 40,
-                     ttl: float = None) -> list:
+                     ttl: float = None, allow_network: bool = True) -> list:
         """走势 spark：最近 ``points`` 个 **1 分钟**收盘（缓存 ``SPARK_TTL`` ✓）
 
         ★ 2026-11-22：以前缓存**永不过期**（`if cached: return cached`）→
@@ -2066,6 +2211,7 @@ class QuoteCommands:
             return []
         # ★ 股票：优先用**已订阅的缓存帧**（`stock_api._frames`），不额外请求
         #   —— 以前股票直接 `return`，行情页那列永远是空的（用户反馈 ✗）
+        cached_frame = self._cached_spark_frame(symbol)
         if getattr(feed, 'kind', '') == 'stocks' and _is_stock(symbol):
             frames = getattr(feed.api, '_frames', None) or {}
             from .stocks import to_futu_code as _to_code
@@ -2077,10 +2223,14 @@ class QuoteCommands:
                 if frame is not None and len(frame):
                     break
                 frame = frames.get((code, period))
+            if (frame is None or not len(frame)) and cached_frame is not None:
+                frame = cached_frame
             if frame is None or not len(frame):
                 # 缓存里没有 → 走**历史额度**拉日线（不占 100 个订阅额度 ✓）
-                getter = getattr(getattr(feed, 'api', None),
-                                 'history_bars', None)
+                #   周期行情刷新（`_refresh_sparks`）允许关掉网络，避免主线程阻塞 ✓
+                getter = (getattr(getattr(feed, 'api', None),
+                                  'history_bars', None)
+                          if allow_network else None)
                 if callable(getter):
                     try:
                         frame = getter(symbol, 86400, 120)
@@ -2092,7 +2242,12 @@ class QuoteCommands:
             #   每只股票拉一次日线会瞬间把额度用光（用户实测：浏览列表时
             #   `订阅额度不足 100/100` 刷屏 ✗）→ 只用**已订阅的缓存帧** ✓
         else:
-            frame = feed.klines(symbol, 60, 120)
+            if cached_frame is not None:
+                frame = cached_frame
+            elif allow_network:
+                frame = feed.klines(symbol, 60, 120)
+            else:
+                frame = None
         closes: list = []
         try:
             if frame is not None and len(frame):
@@ -2182,6 +2337,10 @@ class QuoteCommands:
         期货：拉 120 根 1 分钟线取收盘（结果会缓存）；
         股票：暂不拉（A 股 6500 行，按需在气泡里看，P5 再补）。
         """
+        hub = getattr(self, '_quote_chart_hub', None)
+        if hub is not None and getattr(hub, 'active', False):
+            # ★ 报价页「图表」视图正在用独立通道拉 K 线 → 不再重复拉 spark ✓
+            return
         now = time.monotonic()
         if now - self._spark_at < 5.0:
             return
@@ -2223,7 +2382,10 @@ class QuoteCommands:
         updates = []
         for symbol in pending:
             before = self._spark.get(symbol) or []
-            values = self.spark_values(symbol)
+            # 股票历史日线 / 期货 K 线可能阻塞主线程：周期刷新只用缓存帧
+            # （已打开图表 / 已订阅股票缓存）；手动气泡仍允许网络 ✓
+            values = self.spark_values(
+                symbol, allow_network=not _is_stock(symbol))
             if not values:
                 continue
             signature = (len(values), round(float(values[-1]), 6))
@@ -2257,29 +2419,83 @@ class QuoteCommands:
             state = self._feed_stale_state = {}
         key = str(getattr(feed, 'kind', '') or 'feed')
         now = time.monotonic()
-        version = int(getattr(feed, 'update_version', 0) or 0)
+        wall = time.time()
+        # ★ 天勤账户 / 成交推送和行情共用一条连接：只看 update_version 会被
+        #   账户推送一直“续命”，哪怕报价 / K 线已经冻结 ✗
+        #   期货源改用只随行情变化的 market_version ✓
+        if getattr(feed, 'tracks_market_updates', False):
+            version = int(getattr(feed, 'market_version', 0) or 0)
+        else:
+            version = int(getattr(feed, 'update_version', 0) or 0)
         row = state.get(key)
         if not isinstance(row, dict) or row.get('feed') is not feed:
             state[key] = {'feed': feed, 'ver': version, 'at': now,
-                          'tried': 0.0}
+                          'tried': 0.0, 'wall': wall}
             return
+        last_wall = float(row.get('wall') or 0.0)
+        row['wall'] = wall
         if version != row.get('ver'):
             row['ver'] = version
             row['at'] = now
+            # ★ 行情真的恢复了（哪怕只是旧连接自己恢复）→ 立即清掉
+            #   recovering / failed 状态，取消还没触发的自动重连 ✓
+            try:
+                health = self._feed_health_of(feed)
+                if str(health.get('state') or 'live') != 'live':
+                    self._note_feed_health(feed, 'live', scope='source')
+            except Exception:                                    # noqa: BLE001
+                ...
             return
-        if now - float(row.get('at') or now) < float(
-                self.FEED_STALE_RECONNECT):
+        # ★ 电脑休眠 / 进程被挂起后恢复：先重新观察一个完整窗口，不要刚醒来
+        #   就因“上次行情是午休前”立刻重连 ✓
+        if last_wall and wall - last_wall > 10.0:
+            row['at'] = now
             return
-        if not self._feed_subscribed(feed):
-            row['at'] = now             # 没订阅（没有图表 / 报价）→ 不算僵死 ✓
-            return
-        # ★ 午休 / 非交易时段本来就没有新行情 → 不要误判僵死而重连 ✓
         try:
             in_session = bool(self._looks_like_session())
         except Exception:                                        # noqa: BLE001
             in_session = True
+        prev_session = row.get('in_session')
+        row['in_session'] = in_session
+        # ★ 午休 / 非交易时段本来就没有新行情 → 不要误判僵死而重连 ✓
         if not in_session:
             row['at'] = now
+            return
+        stale_after = float(self.FEED_STALE_RECONNECT)
+        if prev_session is False and now - float(row.get('at') or now) >= stale_after:
+            # 刚开市（或从休市恢复）还没等到首笔行情 → 重新给满观察窗 ✓
+            row['at'] = now
+            return
+        if now - float(row.get('at') or now) < stale_after:
+            return
+        # ★ 只认真实期货合约订阅：本地图表 / 策略名（tv:ADX…、2）曾让
+        #   `api._requests` 看起来非空，结果没有真实行情推送 →
+        #   每 90 秒空重连一次（2026-12-31 实测 14:15–14:58 连了 27 次）✗
+        if not self._live_futures_subscribed(feed):
+            row['at'] = now
+            return
+        # ★ 法定节假日（如元旦 / 春节）没有行情：不要误判为连接断开 ✓
+        if getattr(self, '_cn_holidays_enabled', False):
+            try:
+                from . import cn_holidays as _cn_holidays
+                if _cn_holidays.is_holiday_now():
+                    row['at'] = now
+                    return
+            except Exception:                                    # noqa: BLE001
+                ...
+        if (key == 'futures'
+                and bool(getattr(self, '_futures_creds_invalid', False))):
+            row['at'] = now
+            return
+        try:
+            health = self._feed_health_of(feed)
+        except Exception:                                        # noqa: BLE001
+            health = {}
+        if (str(health.get('state') or '') in ('recovering', 'connecting')
+                and health.get('auto_retry')):
+            return
+        if getattr(self, '_login_busy', False) or getattr(
+                self, '_connect_pending', None):
             return
         if now - float(row.get('tried') or 0.0) < float(
                 self.FEED_STALE_RETRY_GAP):
@@ -2380,6 +2596,12 @@ class QuoteCommands:
                         ...
                 self._market_pump_calls = int(
                     getattr(self, '_market_pump_calls', 0)) + 1
+                try:
+                    close_retired = getattr(self, '_close_retired_feeds', None)
+                    if callable(close_retired):
+                        close_retired()
+                except Exception:                            # noqa: BLE001
+                    ...
                 if not active:
                     stop.wait(0.05)
                 else:
@@ -3316,6 +3538,87 @@ class QuoteCommands:
                     return True
             except Exception:                                # noqa: BLE001
                 continue
+        return False
+
+    def _live_futures_subscribed(self, feed) -> bool:
+        """是否真的有**存活期货图表 / 合约**订阅（过滤 tv: 本地代号）✓
+
+        只看 ``api._requests`` 是否非空会被本地图表 / 指标名（``tv:ADX…``）
+        或账户查询误骗：这类请求不会产生行情推送，僵死看门狗却会每 90 秒
+        安排一次无意义重连。这里优先看当前图表 tab / 布局里真实存在的期货
+        合约；没有 tab 结构（单测替身）时再退回请求键里找合法合约代码 ✓
+        """
+        kind = str(getattr(feed, 'kind', '') or '')
+        if kind != 'futures':
+            return self._feed_subscribed(feed)
+        try:
+            from .feeds import looks_like_contract
+        except Exception:                                    # noqa: BLE001
+            def looks_like_contract(symbol: str) -> bool:
+                text = str(symbol or '')
+                return bool(text) and '.' in text and not text.startswith('tv:')
+        valid_fn = getattr(feed, 'valid_symbol', None)
+
+        def ok(symbol) -> bool:
+            text = str(symbol or '').strip()
+            if not text or not looks_like_contract(text):
+                return False
+            if callable(valid_fn):
+                try:
+                    if not valid_fn(text):
+                        return False
+                except Exception:                            # noqa: BLE001
+                    return False
+            return True
+
+        tabs = getattr(self, 'tabs', None)
+        pages = getattr(self, '_page_infos', None)
+        has_tab_store = isinstance(tabs, dict) or isinstance(pages, dict)
+        if has_tab_store:
+            try:
+                for symbol in (self._chart_symbols() or []):
+                    if ok(symbol):
+                        return True
+            except Exception:                                # noqa: BLE001
+                ...
+            # 多布局页 / 单页状态里也可能保存了 layout 合约 ✓
+            for store in (tabs, pages):
+                if not isinstance(store, dict):
+                    continue
+                for symbol, info in store.items():
+                    if ok(symbol):
+                        return True
+                    if not isinstance(info, dict):
+                        continue
+                    if ok(info.get('symbol')):
+                        return True
+                    layout = info.get('layout')
+                    if isinstance(layout, dict):
+                        for item in (layout.get('symbols') or []):
+                            if ok(item):
+                                return True
+        # 再检查 TqApi 的真实请求键（只认合法合约代码；
+        # tv: 本地图表 / 指标名 / 裸数字等都会被 ok() 过滤 ✓）
+        api = getattr(feed, 'api', None)
+        requests = getattr(api, '_requests', None)
+        if not isinstance(requests, dict):
+            return False
+        for bucket in ('klines', 'quotes', 'ticks'):
+            rows = requests.get(bucket)
+            if not rows:
+                continue
+            try:
+                keys = list(rows.keys()) if isinstance(rows, dict) else list(rows)
+            except Exception:                                # noqa: BLE001
+                continue
+            for key in keys:
+                stack = [key]
+                while stack:
+                    item = stack.pop()
+                    if isinstance(item, (tuple, list)):
+                        stack.extend(item)
+                    elif ok(item):
+                        return True
         return False
 
 

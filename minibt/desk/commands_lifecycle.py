@@ -62,6 +62,11 @@ class LifecycleCommands:
         self._home_main_retry_at = 0.0
         #: 登录线程建好 api 后把「连上之后要刷什么」交给主线程（tick 执行 ✓）
         self._after_connect_pending = None
+        #: 已摘下来、等待行情泵释放锁后再关闭的旧连接（避免并发 close ✓）
+        self._retired_feeds: list = []
+        #: 中国期货节假日识别（休市日不触发僵死重连 ✓）
+        self._cn_holidays_enabled = True
+        self._futures_creds_invalid = False
         #: 收藏 / 手动加入自选的合约（每次首页刷新都带上 ✓）
         self._home_extra: list[str] = []
         #: 本地 LSP 服务（jedi；编辑器第一次打开时懒启动 ✓）
@@ -69,6 +74,14 @@ class LifecycleCommands:
         #: 后台策略计算的**结果队列**（主线程 `tick` 里应用 ✓）
         #: 策略的 `__init__` 可能很重（Kalman 的 Python 循环）→ 不能占主线程 ✗
         self._strategy_results: list[dict] = []
+        #: Phase B：后台策略每拍结果（策略线程 append，主线程 _drain 应用）
+        self._strategy_live_results: list[dict] = []
+        self._strategy_live_lock = threading.Lock()
+        #: Phase B：内置指标 stale-while-refresh 缓存 / 异步完成队列
+        self._builtin_async_cache: dict = {}
+        self._builtin_async_inflight: dict = {}
+        self._builtin_async_done: list = []
+        self._builtin_async_lock = threading.Lock()
         #: 正在后台跑的策略任务（job → 元信息；看门狗超时用 ✓）
         self._strat_jobs: dict[int, dict] = {}
         self._strat_lock = threading.RLock()
@@ -85,6 +98,12 @@ class LifecycleCommands:
         #: `record = {name, path, items, groups, symbol, page}`；
         #: 只算 `__init__`（静态线），不跑 `next`、不碰账户 ✓
         self._local_overlays: dict[str, list[dict]] = {}
+        #: 实时图表：**只读策略叠加**（页签 id → [record]；同指标一样后台算）✓
+        self._realtime_overlays: dict[str, list[dict]] = {}
+        #: 只读叠加后台计算结果队列（主线程 `_drain_strategy_results` 应用）
+        self._overlay_results: list[dict] = []
+        self._overlay_results_lock = threading.Lock()
+        self._overlay_jobs: dict[str, int] = {}
         #: 本地图表：**按页**存的指标（页签 id → 格 → 指标列表 ✓）
         #: 多开本地图表时，两份副本加载同一份 CSV 也各自独立 ✓
         self._local_indicators: dict[str, dict[int, list[dict]]] = {}

@@ -161,6 +161,39 @@ def test_klines_page_backwards_for_more_history():
     assert calls[1][3] > 0                         # 之后往前翻 ✓
 
 
+def test_incremental_merge_trims_frame_to_max_kline(monkeypatch):
+    """增量合并只追加不截断 → 必须裁到 MAX_KLINE 根，止住长跑内存增长 ✓"""
+    from minibt.desk.crypto import feed as feed_mod
+
+    class GrowingExchange(FakeExchange):
+        def __init__(self):
+            super().__init__(kline_rows=0)
+            self.cursor = 1_760_000_000_000
+
+        def fetch_klines(self, native, interval, limit, end_ms=0):
+            self.kline_calls.append((native, interval, limit, end_ms))
+            limit = int(limit)
+            out = []
+            for index in range(limit):
+                open_time = self.cursor - (limit - 1 - index) * 60_000
+                out.append([open_time, '1', '2', '0.5', '1.5', '10'])
+            self.cursor += 60_000
+            return out
+
+    monkeypatch.setattr(feed_mod, 'MAX_KLINE', 4)
+    feed = _feed(GrowingExchange())
+    symbol = 'BINANCE.BTCUSDT'
+    feed._refresh_frame(symbol, 60, 4)
+    first = feed._frames[(symbol, 60)]['frame']
+    assert len(first) == 4
+    last_before = int(first['datetime'].iloc[-1])
+    feed._frames[(symbol, 60)]['at'] = 0.0     # 绕过 1 秒节流（测试用）
+    feed._refresh_frame(symbol, 60, 4)
+    frame = feed._frames[(symbol, 60)]['frame']
+    assert len(frame) == 4                     # 合并后裁回上限 ✓
+    assert int(frame['datetime'].iloc[-1]) > last_before
+
+
 def test_30s_cycle_falls_back_to_1m():
     feed = _feed(FakeExchange(kline_rows=10))
     feed._refresh_frame('BINANCE.BTCUSDT', 30, 10)

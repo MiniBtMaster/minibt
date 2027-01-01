@@ -174,7 +174,9 @@ def test_extras_chunks_share_common_and_strategy_manager_is_lazy():
     assert 'StrategyManager' in layout
     app = (DESK / 'app.ts').read_text(encoding='utf-8')
     assert 'type StrategyManagerInstance = import(' in app
-    assert 'bundle.StrategyManager' in app
+    # ★ 2026-12-28：策略管理必须先 await 真实布局包（懒代理的 .element
+    #   在加载完成前是排队函数，appendChild 会抛 TypeError → 加载失败）✓
+    assert 'bundle.loadStrategyManager' in app
     layout_imports = [line for line in app.splitlines()
                       if 'layout-dialogs' in line]
     assert layout_imports

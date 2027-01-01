@@ -50,8 +50,15 @@ class MiscCommands:
         #   草稿前端用共享缓存 / 关闭时 flush，后端只落盘、不回推整份 settings ✓
         # ★ `pi_layout`（分屏 + 标签 + 终端）同理：纯前端自用状态，只在
         #   布局真的变了才写一次 → 回推整份 settings 只会白白重排所有页面 ✗
+        # ★ 2026-12-28：PI 布局（左栏宽度 / 输入框比例·高度 / 上次会话·文件）也
+        #   是纯前端自用状态。切页时 `PiPage.hide()` 会 flush 一次布局 → 发两条
+        #   `set_setting` → 后端回推整份 settings → 前端把所有图表页重画 2 次
+        #   （10000 根 × 指标，实测 ~2.5s 鼠标失去控制）。和 `pi_layout` 一样只落盘、
+        #   不回推 settings；前端已有状态 / 下次启动从 settings 读 ✓
         if key in ('pi_drafts', 'pi_input_history', 'pi_follow_sessions',
-                   'pi_layout', 'ticket_visible_on'):
+                   'pi_layout', 'pi_side_width', 'pi_input_ratio',
+                   'pi_input_height', 'pi_last_session', 'pi_last_file',
+                   'ticket_visible_on', 'quote_chart_config'):
             return
         if key in ('alert_sound', 'alert_desktop'):
             self.push(self._alert_prefs_payload())

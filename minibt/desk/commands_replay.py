@@ -35,12 +35,39 @@ class ReplayCommands:
         replay_request.setdefault('symbol', symbol)
         info['_replay_request'] = replay_request
         replay_page = str(payload.get('page') or '') or f'chart:{symbol}'
-        cycle = max(1, int(payload.get('cycle') or info.get('cycle') or 60))
+        # ★ 第 71 轮：同合约多页（`chart:X~2` / `~3`）回放必须按**该页自己的
+        #   布局 / 格合约 / 策略**生成回放切片；以前一律读规范页 `tabs[symbol]`
+        #（单格）→ 左右布局回放少了 cell1，第 3 页单格还拿页签主合约而非
+        #   cell0 实际合约算指标 ✗
+        page_info = (self._page_info(replay_page, symbol)
+                     if replay_page != f'chart:{symbol}' else info)
+        layout = page_info.get('layout') or {}
+        cells_preview = layout.get('cells') or []
+        cell0_symbol = ''
+        if cells_preview and isinstance(cells_preview[0], dict):
+            cell0_symbol = str(cells_preview[0].get('symbol') or '')
+        if not cell0_symbol:
+            layout_symbols = [str(item or '')
+                              for item in (layout.get('symbols') or [])]
+            cell0_symbol = layout_symbols[0] if layout_symbols else symbol
+        cell0_symbol = cell0_symbol or symbol
+        layout_cycles = layout.get('cycles') or []
+        cell0_cycle = 0
+        if layout_cycles:
+            try:
+                cell0_cycle = int(layout_cycles[0] or 0)
+            except (TypeError, ValueError):
+                cell0_cycle = 0
+        cycle = max(1, int(payload.get('cycle') or cell0_cycle
+                           or page_info.get('cycle')
+                           or info.get('cycle') or 60))
         # ★ 回放总长度默认 = 图表历史长度（≥ 数据长度）；以前写死 300 根 ✗
         default_count = self.candles_length()
         count = int(payload.get('count') or 0) or default_count
         count = max(30, min(count, 5000))
-        feed = info.get('feed') or pick_feed(self.feeds, symbol)
+        feed = (pick_feed(self.feeds, cell0_symbol)
+                or page_info.get('feed') or info.get('feed')
+                or pick_feed(self.feeds, symbol))
         cycle_error = self._replay_cycle_error(feed, cycle)
         if cycle_error:
             info.pop('_replay_pending', None)
@@ -48,7 +75,7 @@ class ReplayCommands:
             self.push(_protocol.patch_toast(
                 cycle_error, 'warning', placement='top'))
             return
-        frame = self._replay_frame_for(symbol, info, feed, cycle, count)
+        frame = self._replay_frame_for(cell0_symbol, page_info, feed, cycle, count)
         bars = _protocol.bars_from_frame(frame)
         if not bars:
             # ★ 新周期 / 首次订阅的历史还在下载（休市同样会下载历史）→
@@ -77,7 +104,7 @@ class ReplayCommands:
         info.pop('_replay_pending', None)
         info['_replay_page'] = replay_page
         # ★ 有策略 → 回放开始先用策略的 minibt 账户参数重置本地模拟账户 ✓
-        runner = info.get('strategy_runner')
+        runner = page_info.get('strategy_runner')
         if runner is not None:
             self._prepare_replay_account(runner)
         # ★ 回放中：交易走**本地模拟账户**（和本地图表一样 ✓）
@@ -103,19 +130,22 @@ class ReplayCommands:
         self.local_sim().set_contract(symbol, multiple)
         bars = bars[-count:]
         # ★ P0-1：大回放（>1500 根且有指标）把指标批量计算搬进 worker 子进程
-        if self._replay_offload(symbol, info, frame):
-            self._start_replay_worker(symbol, info, frame, bars, cycle,
-                                      payload)
+        if self._replay_offload(symbol, page_info, frame):
+            self._start_replay_worker(symbol, page_info, frame, bars, cycle,
+                                      payload, page=replay_page,
+                                      cell0_symbol=cell0_symbol)
             return
         # ★ 指标 / 策略一起回放：小数据量同步算全（测试 / 首屏立即显示）
         indicator_items: list = []
         try:
-            indicator_items = self._replay_indicator_items(symbol, frame)
+            indicator_items = self._replay_indicator_items(
+                cell0_symbol, frame, info=page_info, page=replay_page,
+                cycle=cycle)
         except Exception as error:                               # noqa: BLE001
             print(f'[desk] 回放指标计算失败: {error!r}')
         # ★ 多图回放：每格用自己的合约 + 指标（长度对齐到最短 ✓）
         cells_payload = []
-        cells = (info.get('layout') or {}).get('cells') or []
+        cells = (page_info.get('layout') or {}).get('cells') or []
         replay_frames: dict = {}
         replay_bars: dict = {}
         replay_items: dict = {}
@@ -125,14 +155,15 @@ class ReplayCommands:
                 cell_bars = bars
                 cell_items = indicator_items
             else:
-                cell_feed = info.get('feed') or pick_feed(self.feeds,
-                                                          cell_symbol)
+                cell_feed = (pick_feed(self.feeds, cell_symbol)
+                             or page_info.get('feed'))
                 frame_key = (id(cell_feed), str(cell_symbol), int(cycle))
                 if frame_key in replay_frames:
                     cell_frame = replay_frames[frame_key]
                 else:
                     cell_frame = self._replay_frame_for(
-                        cell_symbol, info, cell_feed, cycle, count, cell=index)
+                        cell_symbol, page_info, cell_feed, cycle, count,
+                        cell=index)
                     replay_frames[frame_key] = cell_frame
                 try:
                     self.local_sim().set_contract(
@@ -177,7 +208,7 @@ class ReplayCommands:
         indicator_items = cells_payload[0]['indicators'] \
             if cells_payload else indicator_items
         self._emit_replay_result(symbol, bars, cycle, indicator_items,
-                                 cells_payload, payload)
+                                 cells_payload, payload, page=replay_page)
 
 
     def _on_replay_order(self, payload=None) -> None:
@@ -314,6 +345,14 @@ class ReplayCommands:
         if payload.get('local'):
             self.close_replay_positions(names, prices)
         self._local_replay_active = False
+        # ★ 退出回放：清掉回放期间累计的大体积指标结果缓存（完整库指标
+        #   每份都含整段 K 线；缓存只是加速，清空不影响功能，可立即释放内存）✓
+        try:
+            result_cache = getattr(self, '_ind_result_cache', None)
+            if isinstance(result_cache, dict):
+                result_cache.clear()
+        except Exception:                                    # noqa: BLE001
+            ...
         if payload.get('local'):
             # 本地图表：没有"实时数据"可拉 → 只把账户 / 持仓刷新一次 ✓
             try:
@@ -816,11 +855,15 @@ class ReplayCommands:
         return None
 
     def _start_replay_worker(self, symbol: str, info: dict, frame, bars: list,
-                             cycle: int, payload: dict) -> None:
+                             cycle: int, payload: dict,
+                             page: str = '', cell0_symbol: str = '') -> None:
+        """大回放异步算指标（★ 第 72 轮：按当前页 / cell0 实际合约 / 周期）✓"""
         from . import indicator_catalog as _cat
         from . import indicators as _ind
         from .app import _attach_indicator_params
 
+        work_symbol = str(cell0_symbol or '') or str(symbol or '')
+        page_key = str(page or f'chart:{symbol}')
         selected = list(info.get('indicators') or [])
         known = _ind.known_keys()
         builtin = [item for item in selected
@@ -838,17 +881,32 @@ class ReplayCommands:
         strategy_items = list(info.get('strategy_items') or [])
         token = int(info.get('_replay_seq') or 0) + 1
         info['_replay_seq'] = token
+        # ★ 第 73 轮：回放补丁带 page；前端按 page 定页，不再只按合约名
+        #   找 `_chartPageFor`（同合约多页且本页 cell0 换了合约时会打到
+        #   规范页 / 别的页 ✗）✓
+        strategy_items = list(info.get('strategy_items') or [])
+        try:
+            for record in self._realtime_overlay_records(
+                    work_symbol, page_key):
+                strategy_items.extend(
+                    self._overlay_lines_for(record, work_symbol, work_symbol))
+        except Exception:                                    # noqa: BLE001
+            ...
         worker = self._compute_worker_client()
         if worker is None:
-            items = self._replay_indicator_items(symbol, frame)
-            cells = [{'cell': 0, 'symbol': symbol, 'bars': bars,
+            items = self._replay_indicator_items(
+                work_symbol, frame, info=info, page=page_key, cycle=cycle)
+            cells = [{'cell': 0, 'symbol': work_symbol, 'bars': bars,
                       'indicators': items}]
-            self._emit_replay_result(symbol, bars, cycle, items, cells, payload)
+            self._emit_replay_result(symbol, bars, cycle, items, cells, payload,
+                                     page=page_key)
             return
         self.push_log(f'回放：正在后台计算 {len(selected)} 个指标…', 'info')
 
         def done(result, error) -> None:
-            latest = self.tabs.get(symbol) or info
+            # ★ 第 72 轮：token 存 / 校验都用**本页 info**（规范页就是 tabs；
+            #   多页时 tabs[symbol] 是另一页，旧写法会把本页异步结果误判过期）✓
+            latest = info
             if int(latest.get('_replay_seq') or 0) != token:
                 return
             if error is not None:
@@ -860,7 +918,7 @@ class ReplayCommands:
             if orderflow_builtin:
                 try:
                     items.extend(self._orderflow_items(
-                        symbol, frame, orderflow_builtin,
+                        work_symbol, frame, orderflow_builtin,
                         limit=max(600, len(frame))))
                 except Exception:                                # noqa: BLE001
                     ...
@@ -870,26 +928,28 @@ class ReplayCommands:
                 _attach_indicator_params(holder, selected)
             except Exception:                                # noqa: BLE001
                 ...
-            cells = [{'cell': 0, 'symbol': symbol, 'bars': bars,
+            cells = [{'cell': 0, 'symbol': work_symbol, 'bars': bars,
                       'indicators': holder['items']}]
             self._emit_replay_result(symbol, bars, cycle, holder['items'],
-                                     cells, payload)
+                                     cells, payload, page=page_key)
 
         try:
             self._worker_frame_call_async(
                 worker, 'replay_batch', frame,
-                {'symbol': symbol,
+                {'symbol': work_symbol,
                  'builtin': builtin, 'custom': custom,
                  'limit': max(600, len(frame)),
                  'cache_file': str(getattr(_cat, 'CACHE_FILE', '') or '')},
-                frame_key=f'replay-batch:{symbol}',
+                frame_key=f'replay-batch:{page_key}:{work_symbol}',
                 on_done=done)
         except Exception as error:                           # noqa: BLE001
             self.push_log(f'回放 worker 失败，改同步计算：{error!r}', 'warning')
-            items = self._replay_indicator_items(symbol, frame)
-            cells = [{'cell': 0, 'symbol': symbol, 'bars': bars,
+            items = self._replay_indicator_items(
+                work_symbol, frame, info=info, page=page_key, cycle=cycle)
+            cells = [{'cell': 0, 'symbol': work_symbol, 'bars': bars,
                       'indicators': items}]
-            self._emit_replay_result(symbol, bars, cycle, items, cells, payload)
+            self._emit_replay_result(symbol, bars, cycle, items, cells, payload,
+                                     page=page_key)
 
     def replay_account_payload(self, symbol: str = '') -> dict[str, Any]:
         """把本地模拟账户转成 `AccountDock` 的账目补丁（回放时用 ✓）"""
@@ -1169,7 +1229,7 @@ class ReplayCommands:
 
     def _emit_replay_result(self, symbol: str, bars: list, cycle: int,
                             indicator_items: list, cells_payload: list,
-                            payload: dict) -> None:
+                            payload: dict, page: str = '') -> None:
         """推回放补丁（同步 / worker 异步回调共用 ✓）"""
         # `seek` = 从哪开始（0.3 = 30%，前端「选择时间段」用 ✓）
         try:
@@ -1177,12 +1237,16 @@ class ReplayCommands:
         except (TypeError, ValueError):
             seek = 0.1
         seek = min(0.95, max(0.02, seek))
-        self.push({'type': 'replay', 'symbol': symbol, 'cycle': cycle,
-                   'bars': bars, 'indicators': indicator_items,
-                   'cells': cells_payload,
-                   'seek': seek,
-                   'adjust': getattr(self, '_chart_adjust', 'none'),
-                   'speed': int(payload.get('speed') or 5)})
+        page_id = str(page or '')
+        patch = {'type': 'replay', 'symbol': symbol, 'cycle': cycle,
+                 'bars': bars, 'indicators': indicator_items,
+                 'cells': cells_payload,
+                 'seek': seek,
+                 'adjust': getattr(self, '_chart_adjust', 'none'),
+                 'speed': int(payload.get('speed') or 5)}
+        if page_id:
+            patch['page'] = page_id
+        self.push(patch)
         self.push_log(f'进入回放：{symbol} {cycle // 60 or cycle}'
                       f'{"秒" if cycle < 60 else "分"} {len(bars)} 根'
                       f'（从 {round(seek * 100)}% 处开始）', 'info')

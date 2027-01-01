@@ -76,7 +76,8 @@ class FeedHealthManager:
              remedy: str = '', retry_at: float | None = None,
              scope: str = 'source', error: str = '',
              attempt: int | None = None,
-             auto_retry: bool | None = None) -> dict[str, Any]:
+             auto_retry: bool | None = None,
+             restart_retry: bool = False) -> dict[str, Any]:
         store = self._store()
         kind = self._kind(feed)
         old = store.get(kind) if isinstance(store.get(kind), dict) else {}
@@ -85,7 +86,7 @@ class FeedHealthManager:
             old.get('history'), list) else []
         last_error = str(old.get('last_error') or '')
         recovered_at = old.get('recovered_at')
-        retry_started_at = old.get('retry_started_at')
+        retry_started_at = None if restart_retry else old.get('retry_started_at')
         appended: dict[str, Any] | None = None
         if state_text in ('failed', 'recovering', 'connecting', 'degraded'):
             if not retry_started_at:
@@ -174,9 +175,18 @@ class FeedHealthManager:
                        remedy: str = '', error: str = '',
                        scope: str = 'source') -> dict[str, Any]:
         old = self.get(feed)
-        attempt = int(old.get('attempt') or 0) + 1
-        started = old.get('retry_started_at')
-        elapsed = (time.time() - float(started)) if started else 0.0
+        # ★ 上一轮自动重试已耗尽（failed / auto_retry=False 且已跑满次数）后，
+        #   看门狗再次发现长时间无行情时开启**新一轮**重试周期（不再永久放弃）✓
+        restart = (str(old.get('state') or '') == 'failed'
+                   and not bool(old.get('auto_retry'))
+                   and int(old.get('attempt') or 0) >= self.MAX_AUTO_RETRIES)
+        if restart:
+            attempt = 1
+            elapsed = 0.0
+        else:
+            attempt = int(old.get('attempt') or 0) + 1
+            started = old.get('retry_started_at')
+            elapsed = (time.time() - float(started)) if started else 0.0
         if attempt > self.MAX_AUTO_RETRIES \
                 or elapsed >= float(self.MAX_RETRY_DURATION):
             why = (f'已自动重试 {self.MAX_AUTO_RETRIES} 次'
@@ -191,7 +201,7 @@ class FeedHealthManager:
         return self.note(
             feed, 'recovering', reason=reason, remedy=remedy,
             retry_at=time.time() + delay, scope=scope, error=error,
-            attempt=attempt, auto_retry=True)
+            attempt=attempt, auto_retry=True, restart_retry=restart)
 
     # ------------------------------------------------------------ 调度
     def process_retries(self) -> None:
@@ -233,17 +243,27 @@ class FeedHealthManager:
                 scope=str(row.get('scope') or 'network'),
                 error=str(row.get('error') or ''),
                 attempt=int(row.get('attempt') or 0), auto_retry=True)
+            began = False
             try:
                 if kind == 'futures':
                     reconnect = getattr(desk, '_reconnect_feed', None)
                     if callable(reconnect):
-                        reconnect(feed)
+                        result = reconnect(feed)
+                        # 兼容旧实现：返回 None 视为已受理 ✓
+                        began = result is not False
+                        if result is False:
+                            cur = self.get(feed)
+                            if (str(cur.get('state') or '') == 'failed'
+                                    and not cur.get('auto_retry')):
+                                # 缺少账号 / 密码等必须用户处理：不要自动复活
+                                break
                     else:
                         raise RuntimeError('reconnect_feed missing')
                 elif kind in ('stocks', 'crypto', 'ctp', 'xtp'):
                     reconnect = getattr(desk, '_on_reconnect_source', None)
                     if callable(reconnect):
                         reconnect({'kind': kind})
+                        began = True
                     else:
                         raise RuntimeError('reconnect source handler missing')
                 else:
@@ -262,6 +282,26 @@ class FeedHealthManager:
                 log = getattr(desk, 'push_log', None)
                 if callable(log):
                     log(f'自动重连行情源失败：{error!r}', 'warning')
+                try:
+                    self.schedule_retry(
+                        feed, reason='自动重连发起失败，稍后再试…',
+                        remedy=str(row.get('remedy') or '请在登录面板重新连接'),
+                        scope=str(row.get('scope') or 'network'),
+                        error=str(error))
+                except Exception:                            # noqa: BLE001
+                    ...
+                break
+            if not began:
+                # 重连没有真正排入（例如凭据临时读取失败）→ 不能停在
+                # connecting + retry_at=None；立刻按退避排下一次 ✓
+                try:
+                    self.schedule_retry(
+                        feed, reason='自动重连未能发起，稍后再试…',
+                        remedy=str(row.get('remedy') or '请在登录面板重新连接'),
+                        scope=str(row.get('scope') or 'network'),
+                        error='reconnect not queued')
+                except Exception:                            # noqa: BLE001
+                    ...
             break
 
     # ------------------------------------------------------------ 快照

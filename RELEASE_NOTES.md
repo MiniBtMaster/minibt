@@ -1,3 +1,69 @@
+# minibt 1.4.2 发布说明
+
+**发布版本**：`1.4.2`
+**发布日期**：2026-12-30
+**Python**：>= 3.12, < 3.14（3.12 / 3.13 各一份 wheel；3.14 待上游依赖）
+**许可证**：Apache-2.0（历史 MIT 许可声明见 `NOTICE`）
+**依赖**：`pylightcharts>=0.2.6`（`desk.js?v=afee3ef8`）
+
+## 一句话
+
+1.4.2 修复个人蜡烛型指标副图空白 / OHLC 图例全 `--`、蜡烛副图反复重建、
+切换本地数据卡死，以及关窗时全球行情后台线程因 stdout 关闭打印 Traceback 的问题。
+
+## 主要内容
+
+- **蜡烛指标 OHLC 修复**：WS 二进制帧新增 `candles` 五元组形状，修复 `[time, [o,h,l,c]]`
+  被压成 `[time, null]`；蜡烛时间轴参与休市缺口压缩；图例按 open / high / low / close
+  显示并随十字线更新。
+- **副图稳定性**：蜡烛副图按 pane 保留，不再每拍删除重排；序列缓存失效自动重建，
+  修复 CCI / MACD 等副图显示异常。
+- **本地数据切换**：指标重算移到后台线程，K 线先下发；切换数据集后水印同步刷新。
+- **对象 / 数据侧栏策略对象**：本地 / 实时图表右侧栏在指标后列出当前图表
+  的策略（含只读叠加），带新K线next / 运行next / 删除三按钮；与策略管理
+  弹窗双向联动，任何一边操作另一边同步刷新。
+- **策略管理弹窗**：编辑器「策略管理」先等待布局包加载再取真实
+  `StrategyManager`，修复点开时右下角提示「策略管理模块加载失败」。
+- **本地图表切换恢复十字线慢**：PI 纯布局设置（`pi_side_width` / `pi_input_ratio`
+  / `pi_input_height` / 上次会话·文件）只落盘不回推整份 `settings`；前端相同
+  `settings` 补丁跳过对所有图表页重画。
+- **工作区 / 布局关闭保存**：有保存工作区时不再自动加载样本 CSV 抢占
+  `local:1`；本地图表按保存页签 id 各自恢复（同 CSV 多开不合并指标），关闭时
+  分别保存页签 / 指标；绑定布局关闭时静默覆盖，layoutSave 去掉大数组避免
+  关窗超时；指标增量更新兜住 `Cannot update oldest data`。
+- **VP 成交量分布**：修复添加 VP 后整图 K 线/指标消失（锚定序列未走压缩时间轴
+  且删除不清理）；自绘层改为画线工具风格固定在 Y 轴左侧、水平镜像、涨跌双色、
+  POC/VAH/VAL 文本与鼠标跟随，并按指标 `params.price_bars` 还原档区。
+- **完整指标库首次加载**：worker 主线程预热 scipy.linalg / numba / pandas_ta；
+  指标目录缓存兼容 patch 版本升级；实时计算任务去重并确保异常时也收尾。
+- **后台线程退出安全**：行情源后台日志在 stdout 已关闭时静默兜底，不再抛
+  `ValueError: I/O operation on closed file`。
+- **新 K 线常用指标消失 / MACD `Value is null`**：内置 6 个常用指标
+  （`MA / EMA / BOLL / MACD / KDJ / RSI`）在新 K 线 / 窗口滑动首拍改为完整重算 +
+  `_push_indicator` 统一差分；滑动窗口使用 `dropBefore` 裁掉旧点并重建序列，数组不再
+  增长；压缩时间轴 `_mapRows()` 对越界夹边产生的重复虚拟时间去重，修复策略帧窗口错位
+  时生产版 LWC 折线渲染 `Value is null`。
+- **策略删除 → 编辑 → 重新加到图表报 `TargetPosTask` 已结束**：`StrategyRunner.dispose()`
+  取消旧任务后清理共享 `TqObjs.TargetPosTask` 并标记已取消；新增
+  `ensure_target_pos_task()`（已结束 / 等待天勤回收旧实例时返回 `None`，下一拍重建），
+  实盘 `buy/sell/set_target_size` 与 `live_tools` 统一走它。
+- **带策略 + 指标页面合并推送**：策略刷新与指标刷新同拍合并为一条补丁（每页每拍
+  最多 1 条主指标补丁），同合约多页 `chart:X~2` 的策略线 / MACD 互不串页；多格尾增量
+  缓存改为复制替换，不再原地修改共享 rows。
+- **前端指标异常隔离与可观测**：`apply()` / `applyLast()` / `_replaceSeriesData()` 逐条
+  隔离，单条坏序列不影响其它指标；错误写入图例错误徽标 + 诊断包失败记录。
+- **前端包体继续拆包**：键盘精灵独立 `desk-chart-sprite.js`（2.5KB），PI 模型 / 技能
+  对话框独立 `desk-editor-pi-dialogs.js`（7.6KB）；`desk-chart-dialogs.js` 25.6KB / 30KB，
+  `desk-editor-panel.js` 84.2KB / 100KB；全部路由预算无 WARN，chunk manifest 56 个一致。
+
+## 兼容与升级
+
+- `pip install -U pylightcharts==0.2.6`
+- `pip install -U minibt==1.4.2`
+- 旧版 `pylightcharts<0.2.6` 不包含蜡烛 WS 二进制帧解码 / 置灰副图修复，请同步升级。
+
+---
+
 # minibt 1.4.1 发布说明
 
 **发布版本**：`1.4.1`

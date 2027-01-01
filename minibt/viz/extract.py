@@ -52,7 +52,81 @@ def _to_seconds(values) -> list[int]:
         return []
 
 
+def _frame_value(frame, column: str, index: int = -1):
+    if column not in frame.columns:
+        return None
+    try:
+        value = frame[column].iloc[index]
+    except Exception:                                            # noqa: BLE001
+        return None
+    try:
+        number = float(value)
+        if math.isfinite(number):
+            return round(number, 6)
+    except (TypeError, ValueError):
+        pass
+    return str(value)
+
+
+def _bar_records_cached(kline) -> tuple[list[dict], list[int]]:
+    """带缓存的 K 线记录提取（实时策略每拍同根 K 线只更新最后一行）✓
+
+    `extract_chart_model()` 每拍都会被策略刷新调用；以前每次都把整份
+    DataFrame 的 OHLCV 转成 Python 列表/dict（3000 根约 20~40ms）。这里
+    在 KLine 上缓存 bars/stamps：
+    * 长度 / 首尾时间 / 首根收盘未变（同根 K 线内行情变化）→ 只更新最后一根；
+    * 出现新 K 线 / 长度变化 / 历史替换 → 重新完整提取。
+    """
+    cache = getattr(kline, '_chart_bar_records_cache', None)
+    frame = getattr(kline, 'pandas_object', None)
+    if frame is None:
+        frame = getattr(kline, '_df', None)
+    if (frame is None or not hasattr(frame, 'columns')
+            or len(frame) == 0 or 'datetime' not in frame.columns):
+        return [], []
+    try:
+        count = len(frame)
+        first_dt = str(frame['datetime'].iloc[0])
+        last_dt = str(frame['datetime'].iloc[-1])
+        first_close = _frame_value(frame, 'close', 0)
+        sig = (count, first_dt, last_dt, first_close)
+    except Exception:                                            # noqa: BLE001
+        return _bar_records(kline)
+    if isinstance(cache, dict) and cache.get('sig') == sig:
+        bars = cache.get('bars') or []
+        stamps = cache.get('stamps') or []
+        if bars:
+            try:
+                row = frame.iloc[-1]
+                bar = bars[-1]
+                for name in ('open', 'high', 'low', 'close', 'volume'):
+                    value = _frame_value(frame, name, -1)
+                    bar[name] = value
+                if 'symbol' in frame.columns:
+                    bar['symbol'] = (row.get('symbol').item()
+                                     if hasattr(row.get('symbol'), 'item')
+                                     else row.get('symbol'))
+                if 'duration' in frame.columns:
+                    bar['duration'] = (row.get('duration').item()
+                                       if hasattr(row.get('duration'), 'item')
+                                       else row.get('duration'))
+                if len(stamps) >= len(bars):
+                    stamps[-1] = int(stamps[-1])
+            except Exception:                                    # noqa: BLE001
+                pass
+        return bars, stamps
+    bars, stamps = _bar_records(kline)
+    try:
+        setattr(kline, '_chart_bar_records_cache', {
+            'sig': sig, 'bars': bars, 'stamps': stamps,
+        })
+    except Exception:                                            # noqa: BLE001
+        pass
+    return bars, stamps
+
+
 def _bar_records(kline) -> tuple[list[dict], list[int]]:
+    """K 线 → bars / stamps（向量化提取；不再逐行 iterrows 拖慢实时策略 ✓）"""
     frame = getattr(kline, 'pandas_object', None)
     if frame is None:
         frame = getattr(kline, '_df', None)
@@ -61,33 +135,57 @@ def _bar_records(kline) -> tuple[list[dict], list[int]]:
     if 'datetime' not in frame.columns:
         return [], []
     stamps = _to_seconds(frame['datetime'])
-    bars: list[dict] = []
-    for position, (_, row) in enumerate(frame.iterrows()):
-        timestamp = stamps[position] if position < len(stamps) else 0
+    count = len(frame)
+    columns = set(str(col) for col in frame.columns)
 
-        def _num(key):
+    def _nums(key: str) -> list:
+        if key not in columns:
+            return [None] * count
+        try:
+            raw = pd.to_numeric(frame[key], errors='coerce').to_numpy(
+                dtype='float64')
+        except Exception:                                        # noqa: BLE001
+            return [None] * count
+        return [float(value) if math.isfinite(value) else None
+                for value in raw.tolist()]
+
+    def _extras(key: str):
+        if key not in columns:
+            return None
+        out = []
+        for value in frame[key].tolist():
             try:
-                value = float(row[key])
+                out.append(value.item() if hasattr(value, 'item') else value)
             except Exception:                                    # noqa: BLE001
-                return None
-            return value if math.isfinite(value) else None
+                out.append(str(value))
+        return out
 
+    try:
+        dt_texts = [str(value) for value in frame['datetime'].tolist()]
+    except Exception:                                            # noqa: BLE001
+        dt_texts = [''] * count
+    opens = _nums('open')
+    highs = _nums('high')
+    lows = _nums('low')
+    closes = _nums('close')
+    volumes = _nums('volume')
+    symbols = _extras('symbol')
+    durations = _extras('duration')
+    bars: list[dict] = []
+    for index in range(count):
         bar = {
-            'time': int(timestamp),
-            'datetime': str(row['datetime']),
-            'open': _num('open'),
-            'high': _num('high'),
-            'low': _num('low'),
-            'close': _num('close'),
-            'volume': _num('volume'),
+            'time': int(stamps[index]) if index < len(stamps) else 0,
+            'datetime': dt_texts[index] if index < len(dt_texts) else '',
+            'open': opens[index],
+            'high': highs[index],
+            'low': lows[index],
+            'close': closes[index],
+            'volume': volumes[index],
         }
-        for key in ('symbol', 'duration'):
-            if key in frame.columns:
-                value = row[key]
-                try:
-                    bar[key] = value.item() if hasattr(value, 'item') else value
-                except Exception:                                # noqa: BLE001
-                    bar[key] = str(value)
+        if symbols is not None:
+            bar['symbol'] = symbols[index]
+        if durations is not None:
+            bar['duration'] = durations[index]
         bars.append(bar)
     return bars, stamps
 
@@ -759,7 +857,8 @@ def extract_chart_model(strategy, *, version: str = '1',
         kline = next(iter(kline_items), None)
     if kline is None:
         kline = getattr(strategy, 'kline', None)
-    bars, stamps = _bar_records(kline) if kline is not None else ([], [])
+    bars, stamps = (_bar_records_cached(kline)
+                    if kline is not None else ([], []))
     symbol = str(getattr(kline, 'symbol', '') or '') if kline is not None else ''
     cycle = int(getattr(kline, 'cycle', 0) or 0) if kline is not None else 0
     overlays, panes = _indicator_overlays_from_plot_datas(
@@ -788,5 +887,5 @@ def extract_chart_model(strategy, *, version: str = '1',
     model = ChartModel(version=str(version), symbol=symbol, bars=bars,
                        panes=panes, overlays=overlays, markers=markers,
                        meta=meta)
-    model.validate()
+    model.validate(check_json=False)
     return model

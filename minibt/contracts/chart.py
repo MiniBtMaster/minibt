@@ -53,8 +53,13 @@ class ChartModel:
             raise ValueError('BacktestResult 未保留 strategy 实例，无法提取 ChartModel')
         return model
 
-    def validate(self) -> None:
-        """基础结构校验（失败抛 ``ValueError``）✓"""
+    def validate(self, *, check_json: bool = True) -> None:
+        """基础结构校验（失败抛 ``ValueError``）✓
+
+        ``check_json=False`` 跳过 ``json.dumps``（实时策略每拍提取
+        3000~6000 根 K 线时，整份序列化校验要 12~28ms；调用方刚构造
+        出来的模型结构已知合法时可关闭 ✓）。默认行为不变。
+        """
         if not isinstance(self.version, str) or not self.version:
             raise ValueError('ChartModel.version 必须是非空字符串')
         if not isinstance(self.bars, list):
@@ -78,7 +83,8 @@ class ChartModel:
         for index, marker in enumerate(self.markers):
             if not isinstance(marker, dict) or 'time' not in marker:
                 raise ValueError(f'markers[{index}] 必须包含 time')
-        json.dumps(self.to_dict(), ensure_ascii=False, allow_nan=False)
+        if check_json:
+            json.dumps(self.to_dict(), ensure_ascii=False, allow_nan=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {

@@ -50,11 +50,12 @@ def test_cell_kline_patch_carries_cycle():
     from desk_source import legacy_app_source
     app = legacy_app_source()
     cells = app.split('def _push_cell_bars(', 1)[1].split(
-        'def _replay_indicator_items', 1)[0]
-    # ★ 2026-11-20：格 2..N 的 K 线补丁改成"先合并 page 再 push"，
-    #   所以断言换成两个关键点（cell / cycle 都还在）✓
+        'def _push_cell_bars_pages', 1)[0]
+    # ★ 第 55 轮：格 2..N 的 K 线补丁先合并 page 再 push（`_page_tag(page_key)`），
+    #   page_key 默认回退到 `chart:{symbol}`，多页时用本页 `chart:X~2` ✓
     assert "'cell': index, 'cycle': cell_cycle" in cells
-    assert "_page_tag(f'chart:{symbol}')" in cells
+    assert "_page_tag(page_key)" in cells
+    assert "page_key = str(page or f'chart:{symbol}')" in cells
 
 
 def test_frontend_adopts_cell_cycle():

@@ -44,9 +44,8 @@ from setuptools import Extension, setup
 #   → 直接报 `ValueError: '...pyx' doesn't match any files`，**根本打不出包** ✗。
 #   换成绝对路径后，在 `minibt/` 里 / 在上一层跑都能编译 ✓。
 _HERE = os.path.dirname(os.path.abspath(__file__))
-# GitHub 仓库布局：包在 `minibt/` 子目录，扩展源码也在它下面 ✓
-CYTHON_FUNCTIONS = os.path.join(_HERE, "minibt", "cython_functions")
-ZIGZAG = os.path.join(_HERE, "minibt", "zigzag")
+CYTHON_FUNCTIONS = os.path.join(_HERE, "cython_functions")
+ZIGZAG = os.path.join(_HERE, "zigzag")
 
 # MSVC 用 /O2，其它编译器用 -O3
 _extra_compile_args = ["/O2"] if os.name == "nt" else ["-O3"]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from typing import Any
 
@@ -107,24 +108,18 @@ class IndicatorCommands:
         self._push_indicator_jobs()
 
 
-    def _on_indicator_picker(self, payload) -> None:
-        """「更多指标和策略…」→ 选择器（分组 + 条目 + 收藏 ✓）
+    @staticmethod
+    def _picker_async_enabled() -> bool:
+        """选择器冷启动是否放后台（生产默认开，测试默认关）✓"""
+        raw = str(os.environ.get('MINIBT_DESK_PICKER_ASYNC') or '').strip()
+        if raw:
+            return raw.lower() not in ('0', 'false', 'off', 'no')
+        return not os.environ.get('PYTEST_CURRENT_TEST')
 
-        ⚠ 必须**永远有回包**：以前 `picker_items()` 一抛异常整份选择器就空白
-        （用户看到「0 个 / 没有匹配的指标」✗）；现在兜住、把错误带给前端，
-        并且「只有常用 6 个」时强制重建一次目录 ✓
-        """
+    def _push_indicator_picker(self, items, error: str,
+                               payload=None, *, loading: bool = False) -> None:
         from . import user_prefs as _prefs
         payload = payload or {}
-        try:
-            items = self.picker_items()
-            error = ''
-        except Exception as exc:                                 # noqa: BLE001
-            items = []
-            error = repr(exc)
-            self.push_log(f'指标选择器加载失败：{exc!r}', 'error')
-            self.push(_protocol.patch_toast(f'指标选择器加载失败：{exc!r}',
-                                            'error'))
 
         def count(rows):
             out: dict[str, int] = {}
@@ -134,7 +129,71 @@ class IndicatorCommands:
             return out
 
         counts = count(items)
-        if not error and len(items) <= 6:
+        if not error and not loading:
+            self.push_log('指标选择器：' + ' · '.join(
+                f'{key}={value}' for key, value in sorted(counts.items())),
+                'info')
+        self.push({'type': 'indicator_picker',
+                   'groups': self._picker_groups(),
+                   'items': items,
+                   'counts': counts,
+                   'total': len(items),
+                   'error': error,
+                   'loading': bool(loading),
+                   'reload': bool(payload.get('reload')),
+                   'favorites': _prefs.favorites('indicator'),
+                   'strategyFavorites': _prefs.favorites('strategy')})
+
+    def _on_indicator_picker(self, payload) -> None:
+        """「更多指标和策略…」→ 选择器（分组 + 条目 + 收藏 ✓）
+
+        ⚠ 必须**永远有回包**：以前 `picker_items()` 一抛异常整份选择器就空白
+        （用户看到「0 个 / 没有匹配的指标」✗）；现在兜住、把错误带给前端，
+        并且「只有常用 6 个」时强制重建一次目录 ✓
+
+        ★ 生产环境目录冷启动 / 重建都放后台（`catalog_async`）：主线程先回
+        缓存（可能为空 + loading），建好后回调补推完整选择器；测试默认同步
+        （`MINIBT_DESK_PICKER_ASYNC=1` 可显式启用异步）✓
+        """
+        payload = payload or {}
+        async_mode = self._picker_async_enabled()
+        from_ready = bool(payload.get('_from_ready'))
+        try:
+            if async_mode:
+                items = self.picker_items(
+                    allow_background=True,
+                    on_ready=lambda _rows: self._on_indicator_picker(
+                        {**payload, '_from_ready': True}))
+            else:
+                items = self.picker_items()
+            error = ''
+        except Exception as exc:                                 # noqa: BLE001
+            items = []
+            error = repr(exc)
+            self.push_log(f'指标选择器加载失败：{exc!r}', 'error')
+            self.push(_protocol.patch_toast(f'指标选择器加载失败：{exc!r}',
+                                            'error'))
+        counts = {}
+        for row in items:
+            key = str(row.get('section') or '')
+            counts[key] = counts.get(key, 0) + 1
+        loading = False
+        if async_mode:
+            if not error and len(items) <= 6:
+                from . import indicator_catalog as _cat
+                if from_ready:
+                    error = '指标目录为空（minibt.indicators 反射失败）'
+                else:
+                    loading = True
+                    try:
+                        _cat.catalog_async(
+                            on_ready=lambda _rows: self._on_indicator_picker(
+                                {**payload, '_from_ready': True}),
+                            refresh=True)
+                    except Exception as exc:                     # noqa: BLE001
+                        error = repr(exc)
+                        loading = False
+        elif not error and len(items) <= 6:
             from . import indicator_catalog as _cat
             try:
                 _cat.catalog(refresh=True)
@@ -145,22 +204,11 @@ class IndicatorCommands:
                     items = self.picker_items()
                 except Exception as exc:                         # noqa: BLE001
                     error = repr(exc)
-                counts = count(items)
                 if len(items) <= 6 and not error:
                     error = '指标目录为空（minibt.indicators 反射失败）'
-        if not error:
-            self.push_log('指标选择器：' + ' · '.join(
-                f'{key}={value}' for key, value in sorted(counts.items())),
-                'info')
-        self.push({'type': 'indicator_picker',
-                   'groups': self._picker_groups(),
-                   'items': items,
-                   'counts': counts,
-                   'total': len(items),
-                   'error': error,
-                   'reload': bool(payload.get('reload')),
-                   'favorites': _prefs.favorites('indicator'),
-                   'strategyFavorites': _prefs.favorites('strategy')})
+        if async_mode and items:
+            loading = False
+        self._push_indicator_picker(items, error, payload, loading=loading)
 
     def _on_remove_indicator(self, payload) -> None:
         """删指标（**支持按格** ✓）
@@ -173,6 +221,17 @@ class IndicatorCommands:
         key = str(payload.get('key') or '')
         if key.upper() in ('*', 'ALL'):
             key = '*'
+        # ★ 只读叠加（本地 / 实时）：按 key 删，不影响策略 / 指标 ✓
+        if str(payload.get('kind') or '') == 'overlay':
+            if payload.get('local'):
+                self._remove_local_overlay(
+                    str(payload.get('key') or ''),
+                    str(payload.get('page') or ''))
+            else:
+                self._remove_realtime_overlay(
+                    str(payload.get('key') or ''),
+                    str(payload.get('page') or ''))
+            return
         # ★ 删策略（`kind='strategy'` / key = st|strategy ✓）
         if str(payload.get('kind') or '') == 'strategy' or key in (
                 'st', 'strategy'):
@@ -322,49 +381,84 @@ class IndicatorCommands:
         #   不解析就会 `setdefault(格子合约)` 建出一个幽灵 tab → 指标落到那个
         #   空 tab 的第 1 格上，页面上什么也看不到（用户 2026-10-30 反馈 ✗）。
         #   `_on_remove_indicator` / `_on_layout_sync` 早就这么做了 ✓
-        symbol = self._resolve_tab_symbol(str(payload.get('symbol') or ''))
-        key = str(payload.get('key') or '')
-        known = _ind.known_keys()
-        if not symbol or not key:
-            return False
-        if key.upper() in known:
-            key = key.upper()
-        elif key.startswith('pi:'):
-            from . import personal as _pi
-            # ★ 兼容旧工作区里的文件级 key（pi:basic/live_trading_modes
-            #   → pi:basic/live_trading_modes#CCI）✓
-            scanned = _pi.scan('indicator')
-            entries = {item['key']: item for item in scanned}
-            if key not in entries:
-                resolved = _pi.resolve_key(key, entries=scanned)
-                if resolved != key:
-                    self.push_log(
-                        f'个人指标旧 key 已迁移：{key} → {resolved}', 'info')
-                    key = resolved
-            if key not in entries:
-                message = (f'加指标失败：{key} 不在「我的脚本」里'
-                           '（目录没收录 / 没有 BtIndicator 类或函数 / 语法错误）')
-                self.push_log(message, 'error')          # 运行日志里能看到 ✓
-                self.push(_protocol.patch_toast(message, 'warning'))
-                return False
-            # ★ A5：加到图表前预检（危险调用 / 运行时报错提前给出具体行号）
-            pre = self._preflight_personal_key(key, kind='indicator')
-            if not pre.get('ok'):
-                where = (f'（第 {pre.get("line")} 行）'
-                         if pre.get('line') else '')
-                message = (f'加指标失败：{key} 预检未通过：'
-                           f'{pre.get("error") or "脚本无效"}{where}')
-                self.push_log(message, 'error')
-                self.push(_protocol.patch_toast(message, 'warning'))
-                return False
+        page = str(payload.get('page') or '')
+        # ★ 第 57 轮：带 page 的请求优先按页签 owner 归到对应 tab（`chart:X~2`
+        #   的格 2 合约可能只出现在第 2 页布局里；`_resolve_tab_symbol` 以前只
+        #   扫 tabs → 恢复指标会建幽灵 tab / 落错格 ✗）。无 page 仍走格子解析 ✓
+        symbol = str(payload.get('symbol') or '')
+        page_owner = (self._page_symbol(page)
+                      if page.startswith('chart:') else '')
+        if page_owner and page_owner in self.tabs:
+            symbol = page_owner
         else:
-            from . import indicator_catalog as _cat
-            if _cat.entry(key) is None:
-                self.push(_protocol.patch_toast(f'未知指标 {key}', 'warning'))
-                return False
-        info = self.tabs.setdefault(symbol, {})
+            symbol = self._resolve_tab_symbol(symbol)
+        raw_batch = payload.get('entries')
+        batch_rows = ([row for row in raw_batch if isinstance(row, dict)]
+                      if isinstance(raw_batch, list) else [])
+        is_batch = bool(batch_rows)
+        raw_keys = ([str(row.get('key') or '') for row in batch_rows]
+                    if is_batch else [str(payload.get('key') or '')])
+        known = _ind.known_keys()
+        if not symbol or not raw_keys or any(not item for item in raw_keys):
+            return False
+        normalized_keys: list[str] = []
+        for raw_key in raw_keys:
+            key = raw_key
+            if key.upper() in known:
+                key = key.upper()
+            elif key.startswith('pi:'):
+                from . import personal as _pi
+                # ★ 兼容旧工作区里的文件级 key（pi:basic/live_trading_modes
+                #   → pi:basic/live_trading_modes#CCI）✓
+                scanned = _pi.scan('indicator')
+                entries = {item['key']: item for item in scanned}
+                if key not in entries:
+                    resolved = _pi.resolve_key(key, entries=scanned)
+                    if resolved != key:
+                        self.push_log(
+                            f'个人指标旧 key 已迁移：{key} → {resolved}', 'info')
+                        key = resolved
+                if key not in entries:
+                    message = (f'加指标失败：{key} 不在「我的脚本」里'
+                               '（目录没收录 / 没有 BtIndicator 类或函数 / 语法错误）')
+                    self.push_log(message, 'error')          # 运行日志里能看到 ✓
+                    self.push(_protocol.patch_toast(message, 'warning'))
+                    return False
+                # ★ A5：加到图表前预检（危险调用 / 运行时报错提前给出具体行号）
+                pre = self._preflight_personal_key(key, kind='indicator')
+                if not pre.get('ok'):
+                    where = (f'（第 {pre.get("line")} 行）'
+                             if pre.get('line') else '')
+                    message = (f'加指标失败：{key} 预检未通过：'
+                               f'{pre.get("error") or "脚本无效"}{where}')
+                    self.push_log(message, 'error')
+                    self.push(_protocol.patch_toast(message, 'warning'))
+                    return False
+            else:
+                from . import indicator_catalog as _cat
+                if _cat.entry(key) is None:
+                    self.push(_protocol.patch_toast(f'未知指标 {key}', 'warning'))
+                    return False
+            normalized_keys.append(key)
+        key = normalized_keys[0]
+        shared_info = self.tabs.setdefault(symbol, {})
+        page = str(payload.get('page') or '')
+        page_key = page or f'chart:{symbol}'
+        # ★ 第 53 轮：同合约多页恢复指标按页归属 ✓
+        #   - 规范页 / 未带 page：info 就是共享 `tabs[symbol]`（兼容旧前端/测试）
+        #   - `chart:X~2`：布局 / 格子级指标写本页自己的 _PageInfo；第 1 格
+        #     指标列表仍与合约共享（`indicators` 不在 PAGE_KEYS，读写父级）
+        info = self._page_info(page, symbol) if page else shared_info
+        restore = bool(payload.get('restore'))
         cell = max(0, int(payload.get('cell') or 0))
-        layout = dict(info.get('layout') or {})
+        # 新页尚未收到 layout_sync → 可先以规范页布局为骨架（写时复制到本页）
+        layout_now = info.get('layout')
+        if isinstance(layout_now, dict) and layout_now:
+            layout = dict(layout_now)
+        else:
+            parent_layout = shared_info.get('layout')
+            layout = (dict(parent_layout)
+                      if isinstance(parent_layout, dict) else {})
         cells = [dict(item) for item in (layout.get('cells') or [])]
         # ★ 只登记了 `symbols`（前端 `layout_sync` 之前 / 老布局）→ 按 symbols
         #   补齐 `cells`：否则 `cell >= len(cells)` 会把第 2 格静音退回第 1 格 ✗
@@ -380,14 +474,44 @@ class IndicatorCommands:
             cell_record = cells[cell] if cells else {}
             selected = list(cell_record.get('indicators') or [])
         else:
-            selected = list(info.get('indicators', []))
+            selected = list(shared_info.get('indicators', []))
         # ★ 参数记忆：没传的参数用**上次保存的**，传了就用这次的并持久化 ✓
         passed = _as_params(payload.get('params'))
         merged_params = {**self.saved_indicator_params(key), **passed}
         if passed:
             self.remember_indicator_params(key, passed)
         # ★ 设置页「应用」= 更新这一条实例；指标菜单添加 = 永远新实例
-        if payload.get('update'):
+        # ★ 第 53 轮：启动恢复（restore=True）幂等 —— 同 key 已恢复过则跳过，
+        #   否则同合约双页恢复同一指标会 merge 出 `KEY#2` 幽灵实例 ✗
+        if is_batch:
+            # ★ 整格指标一次性恢复：同名同参数多实例按 uid / 出现顺序完整保留；
+            #   并且只计算、推送一次，避免逐个加载副图指标时旧副图先消失 ✓
+            if payload.get('replace', True):
+                selected = []
+            for index, row in enumerate(batch_rows):
+                row_key = normalized_keys[index]
+                row_passed = _as_params(row.get('params'))
+                row_params = {**self.saved_indicator_params(row_key),
+                              **row_passed}
+                if row_passed:
+                    self.remember_indicator_params(row_key, row_passed)
+                row_uid = str(row.get('uid') or '').strip()
+                if row_uid:
+                    instance_key = f'{row_key}#{row_uid}'
+                    if any(_same_indicator_key(item.get('key'), instance_key)
+                           for item in selected):
+                        continue
+                    selected = _merge_indicator_entry(
+                        selected, row_key, row_params, row.get('overlay'),
+                        uid=row_uid)
+                else:
+                    if restore and not payload.get('replace', True) and any(
+                            str(item.get('key') or '') == row_key
+                            for item in selected):
+                        continue
+                    selected = _merge_indicator_entry(
+                        selected, row_key, row_params, row.get('overlay'))
+        elif payload.get('update'):
             selected, _found = _update_indicator_entry(
                 selected, key, merged_params,
                 str(payload.get('instance') or payload.get('key') or ''),
@@ -395,69 +519,171 @@ class IndicatorCommands:
             if not _found:
                 selected = _merge_indicator_entry(
                     selected, key, merged_params, payload.get('overlay'))
+        elif restore and str(payload.get('uid') or '').strip():
+            instance_key = f"{key}#{str(payload.get('uid')).strip()}"
+            if any(_same_indicator_key(item.get('key'), instance_key)
+                   for item in selected):
+                pass
+            else:
+                selected = _merge_indicator_entry(
+                    selected, key, merged_params, payload.get('overlay'),
+                    uid=str(payload.get('uid')).strip())
+        elif restore and any(
+                str(item.get('key') or '') == key for item in selected):
+            pass
         else:
             selected = _merge_indicator_entry(
                 selected, key, merged_params, payload.get('overlay'))
         if cell == 0:
-            info['indicators'] = selected
+            shared_info['indicators'] = selected
         if cells:
             cells[cell] = dict(cells[cell] if cell < len(cells) else {},
                                indicators=list(selected))
             layout['cells'] = cells
             info['layout'] = layout
 
+        def selected_now() -> list:
+            """当前这一格**最新**的指标配置（异步计算期间可能又加了新指标）"""
+            try:
+                if cell == 0:
+                    return [dict(item) for item in
+                            (shared_info.get('indicators') or [])]
+                lay = info.get('layout') or {}
+                rows = lay.get('cells') or []
+                if cell < len(rows) and isinstance(rows[cell], dict):
+                    return [dict(item) for item in
+                            (rows[cell].get('indicators') or [])]
+            except Exception:                                    # noqa: BLE001
+                ...
+            return [dict(item) for item in (selected or [])]
+
+        def selection_sig(rows: list) -> str:
+            return json.dumps(rows or [], sort_keys=True, default=str,
+                              ensure_ascii=False)
+
         # ★ 指标算不出来（参数非法 / 数据不够 / 脚本报错）→ **不加载上图表**：
         #   先把刚加的那一条撤回去，再弹窗 + 写日志（用户要求 ✓）
-        errors: dict[str, str] = {}
-        buffered: list = []
-        if cell == 0:
-            payload_out = self.indicator_payload(symbol, errors=errors)
-        else:
-            cell_symbol = str(cells[cell].get('symbol') or symbol)
-            payload_out = self._cell_indicator_payload(
-                symbol, info, cell, cell_symbol, selected, errors=errors)
-            # ★ `symbol` 必须是**主 tab**（前端 `pages.get('chart:<symbol>')`
-            #   按它找页面）；`cell` 指定格子 —— 和 `_push_cell_indicators` 一致 ✓
-        buffered = [payload_out]
-        if payload_out.get('dataMissing') and cell > 0:
-            # ★ 这一格的行情还是占位表（刚切合约 / 开盘前）→ 先别推空补丁
-            #   （推了会把原有指标线一起清掉 ✗）；数据到了节拍器会自动补推 ✓
-            # ★ 必须标 dirty：`_push_cell_bars` 的补推带**节流**（`_cell_ind_at`），
-            #   不标的话数据到位那一拍可能正好被节流挡掉，下一拍 K 线指纹没变
-            #   又不进分支 → 这一格加的指标**永远不显示**（用户 2026-12-17：
-            #   9 格布局第 5 格加指标看不到线 ✗）
-            info.setdefault('_cell_ind_dirty', {})[cell] = True
-            self._indicator_data_missing = int(cell)
-            self.push_log(
-                f'指标 {key.split(":")[0]} 已登记，但第 {cell + 1} 格的 K 线'
-                '还没到（行情占位表）→ 数据到位后自动显示',
-                'warning')
-            return True
-        reason = errors.get(key) or errors.get(str(key).upper())
-        if reason:
-            reverted = [item for item in selected
-                        if item.get('key') != key]
+        def compute() -> bool:
+            nonlocal selected
+            # ★ 连续快速添加多个指标时每个请求都在后台线程算；旧线程若拿
+            #   发起时的旧 selected 快照推送，会把后面刚加的指标覆盖掉
+            #   （第 4 条不出现、加到第 5 条才出现第 4 条 ✗）。计算前先对齐
+            #   到这一格的最新配置，推送前再次校验，过期结果直接丢弃 ✓
+            latest = selected_now()
+            if selection_sig(latest) != selection_sig(selected):
+                selected = latest
+            sig_used = selection_sig(selected)
+            errors: dict[str, str] = {}
+            buffered: list = []
             if cell == 0:
-                info['indicators'] = reverted
-            if cells:
-                cells[cell] = dict(cells[cell], indicators=list(reverted))
-                info['layout'] = layout
-            message = f'指标 {key.split(":")[0]} 加不上图：{reason}'
-            self.push_log(message, 'error')
-            self.push(_protocol.patch_toast(
-                f'指标加不上图：{key.split(":")[0]}', 'error',
-                detail=str(reason)[:300]))
-            # 撤掉之后再推一次（图上干净，和没点过一样 ✓）
-            if cell == 0:
-                self.push(self.indicator_payload(symbol))
+                payload_out = self.indicator_payload(
+                    symbol, errors=errors, page=page_key)
             else:
-                self.push(self._cell_indicator_payload(
-                    symbol, info, cell,
-                    str(cells[cell].get('symbol') or symbol), reverted))
-            return False
-        for item in buffered:
-            self.push(item)
-        return True
+                cell_symbol = str(cells[cell].get('symbol') or symbol)
+                payload_out = self._cell_indicator_payload(
+                    symbol, info, cell, cell_symbol, selected, errors=errors,
+                    page=page_key)
+                # ★ `symbol` 必须是**主 tab**（前端 `pages.get('chart:<symbol>')`
+                #   按它找页面）；`cell` 指定格子 —— 和 `_push_cell_indicators` 一致 ✓
+            buffered = [payload_out]
+            if payload_out.get('dataMissing'):
+                # ★ K 线还是占位表（TqSdk 历史还在下载 / 刚切合约 / 开盘前）→
+                #   先把指标留在配置里，别推空补丁也不回滚；数据到了节拍器会
+                #   自动全量补推 ✓（cell 0 同样处理：启动恢复时历史常要 5~10 秒，
+                #   以前用占位 frame 直接推空 items / 回滚 → 重启后指标像没恢复 ✗）
+                if cell > 0:
+                    # ★ 必须标 dirty：`_push_cell_bars` 的补推带**节流**（`_cell_ind_at`），
+                    #   不标的话数据到位那一拍可能正好被节流挡掉，下一拍 K 线指纹没变
+                    #   又不进分支 → 这一格加的指标**永远不显示**（用户 2026-12-17）
+                    info.setdefault('_cell_ind_dirty', {})[cell] = True
+                    self._indicator_data_missing = int(cell)
+                    self.push_log(
+                        f'指标 {key.split(":")[0]} 已登记，但第 {cell + 1} 格的 K 线'
+                        '还没到（行情占位表）→ 数据到位后自动显示',
+                        'warning')
+                else:
+                    shared_info.pop('_ind_cache', None)
+                    if info is not shared_info:
+                        info.pop('_ind_cache', None)
+                    self.push_log(
+                        f'指标 {key.split(":")[0]} 已登记，K 线还在加载'
+                        '（占位表）→ 数据到位后自动显示', 'info')
+                return True
+            reason = errors.get(key) or errors.get(str(key).upper())
+            if reason:
+                # 过期线程（用户已继续加/改其它指标）不能回滚最新配置 ✓
+                if selection_sig(selected_now()) != sig_used:
+                    return False
+                reverted = [item for item in selected
+                            if item.get('key') != key]
+                if cell == 0:
+                    shared_info['indicators'] = reverted
+                if cells:
+                    cells[cell] = dict(cells[cell], indicators=list(reverted))
+                    info['layout'] = layout
+                message = f'指标 {key.split(":")[0]} 加不上图：{reason}'
+                self.push_log(message, 'error')
+                self.push(_protocol.patch_toast(
+                    f'指标加不上图：{key.split(":")[0]}', 'error',
+                    detail=str(reason)[:300]))
+                # 撤掉之后再推一次（图上干净，和没点过一样 ✓）
+                if cell == 0:
+                    self.push(self.indicator_payload(
+                        symbol, page=page_key))
+                else:
+                    self.push(self._cell_indicator_payload(
+                        symbol, info, cell,
+                        str(cells[cell].get('symbol') or symbol), reverted,
+                        page=page_key))
+                return False
+            # ★ 推送前最后校验一次：期间又有新请求改了配置 → 本次结果过期，
+            #   不要推（最新那次请求的后台线程会推完整结果）✓
+            if selection_sig(selected_now()) != sig_used:
+                return True
+            for item in buffered:
+                self.push(item)
+            return True
+
+        def run_compute() -> bool:
+            try:
+                return compute()
+            finally:
+                busy_now = info.get('_ind_add_busy')
+                if isinstance(busy_now, dict) and busy_now.get(cell) == key:
+                    busy_now.pop(cell, None)
+
+        # ★ 添加指标 = 首个 miss 可能同步等 worker / 个人脚本计算（几十~几秒）：
+        #   生产环境从前端命令进来时整段丢后台（和 local_add_indicator 一致），
+        #   主线程立即返回；测试默认同步（环境变量可显式启用后台）✓
+        async_add = False
+        if str(getattr(self, '_in_command', '') or '') in (
+                'add_indicator', 'editor_add_indicator'):
+            raw_async = str(os.environ.get('MINIBT_DESK_ADD_INDICATOR_ASYNC')
+                            or '').strip()
+            if raw_async:
+                async_add = raw_async.lower() not in ('0', 'false', 'off', 'no')
+            else:
+                async_add = not os.environ.get('PYTEST_CURRENT_TEST')
+        if not async_add:
+            # 单测 / 显式测试后台：允许命令上下文 + 环境变量 opt-in
+            raw_async = str(os.environ.get('MINIBT_DESK_ADD_INDICATOR_ASYNC')
+                            or '').strip()
+            if raw_async and raw_async.lower() not in (
+                    '0', 'false', 'off', 'no'):
+                async_add = str(getattr(self, '_in_command', '') or '') in (
+                    'add_indicator', 'editor_add_indicator')
+        if async_add:
+            try:
+                info.setdefault('_ind_add_busy', {})[cell] = key
+                threading.Thread(
+                    target=run_compute, name=f'desk-ind-add-{symbol}',
+                    daemon=True).start()
+                return True
+            except Exception:                                    # noqa: BLE001
+                busy_now = info.get('_ind_add_busy')
+                if isinstance(busy_now, dict):
+                    busy_now.pop(cell, None)
+        return run_compute()
 
     def indicator_payload(self, symbol: str, frame=None,
                           errors=None, page: str = '',
@@ -485,22 +711,37 @@ class IndicatorCommands:
                            (layout_now.get('symbols') or [])]
             cell0_symbol = layout_syms[0] if layout_syms and layout_syms[0] \
                 else symbol
+        # ★ 第 62 轮：cell0 的**实际合约**可能已经不是 tab 主合约（左右布局里把
+        #   左格从 l2701 切到 l2705，页签 id 仍是 chart:DCE.l2701）。
+        #   指标计算 / 缓存键 / 行情源 / 预警值必须用 cell0 的实际合约，
+        #   以前全用 `symbol`（tab 主合约）→ 左格指标算成旧合约（用户实测：
+        #   K 线 7893，Envelope 却在 9158 附近），回放重算才正常 ✗
+        data_symbol = cell0_symbol or symbol
         research_items, research_desc = self._research_for_info_cell(
             info, 0, cell0_symbol or symbol)
+        page_key = str(page or f'chart:{symbol}')
+        overlay_records = self._realtime_overlay_records(symbol, page_key)
+        overlay_items: list = []
+        for record in overlay_records:
+            overlay_items += self._overlay_lines_for(
+                record, symbol, cell0_symbol or symbol)
+        overlay_meta = self._overlay_metadata(overlay_records)
         selected = info.get('indicators') or []
-        if not selected and not strategy_items:
+        if not selected and not strategy_items and not overlay_items:
             items_only = list(research_items) if research_items else []
             if items_only:
                 self._remember_indicator_values(
-                    symbol, str(page or f'chart:{symbol}'), items_only)
-            return {'page': str(page or f'chart:{symbol}'),
+                    data_symbol, str(page or f'chart:{symbol}'), items_only)
+            return {'page': page_key,
                     'type': 'indicator', 'symbol': symbol,
                     'items': items_only,
+                    'overlays': overlay_meta,
                     'strategy': '', 'strategyContracts': [],
                     'researchLayers': research_desc}
-        feed = info.get('feed') or pick_feed(self.feeds, symbol)
+        feed = (pick_feed(self.feeds, data_symbol)
+                or info.get('feed') or pick_feed(self.feeds, symbol))
         if frame is None:
-            frame = feed.klines(symbol, info.get('cycle') or 60,
+            frame = feed.klines(data_symbol, info.get('cycle') or 60,
                                 self.tab_length(info)) \
                 if feed is not None else None
         known = _ind.known_keys()
@@ -516,43 +757,108 @@ class IndicatorCommands:
         # ★ `limit` 必须覆盖**全部**已加载 K 线（原来默认 600 →
         #   1000 根的图指标只画到 60% 处，看起来像“只从 1/3 开始算”✗）
         chart_frame_key = (
-            f'chart:{page or symbol}:{symbol}:'
+            f'chart:{page or symbol}:{data_symbol}:'
             f'{int(frame_cycle or info.get("cycle") or 60)}')
+        # ★ 占位表（TqSdk 历史还在下载：datetime=0 / close=NaN）：
+        #   指标先登记，但不要拿空 frame 推空线 / 也不要写进 `_ind_cache`
+        #   （否则真正 K 线到了会被缓存当成"没变化"跳过 ✗）
+        ready = bool(frame is None or not len(frame)
+                     or _kline_signature(frame)[0] > 0)
         payload = self._compute_builtin(
-            symbol, frame, builtin,
+            data_symbol, frame, builtin,
             limit=max(600, len(frame) if frame is not None else 600),
             errors=errors, frame_key=chart_frame_key,
             owner=str(page or f'chart:{symbol}'),
-            cycle=int(frame_cycle or info.get('cycle') or 60))
-        # ★ 完整库指标（custom）是后台线程算的：同步这拍先标 `pending`，
-        #   前端看到 pending 就**只加不删**（否则每秒“删了再加”副图会疯长 ✗）
-        payload['pending'] = bool(custom)
+            cycle=int(frame_cycle or info.get('cycle') or 60),
+            async_owner=info)
+        builtin_pending = bool(payload.get('pending'))
+        builtin_pending_keys = list(payload.get('pending_keys') or [])
+        # ★ 完整库指标（custom）后台重算期间：优先拿上一份完整结果垫底，
+        #   这样同步补丁仍是完整 item 集合 → 能压成 `mode='last'` 增量；
+        #   否则每秒回退成缺 custom 的 pending 全量 → 前端整份重绘卡死 ✗
+        cached_custom: list = []
+        missing_custom: list = []
+        previous_full = list(info.get('_ind_full_items') or [])
+        full_symbol = str(info.get('_ind_full_symbol') or '')
+        if full_symbol and full_symbol != data_symbol:
+            # ★ 第 64 轮：全量基线属于另一个 cell0 合约 → 不能拿来垫底 ✓
+            previous_full = []
+        # 只有缓存对应**同一帧**（新 K 线 / 切数据后旧 custom 时间戳已过期）
+        # 才能拿旧 custom 垫底；否则等后台新结果，避免同步推旧时间轴全量 ✗
+        try:
+            cache_now = info.get('_ind_cache') or {}
+            cache_ok = bool(
+                cache_now
+                and frame is not None
+                and cache_now.get('symbol') in (None, data_symbol)
+                and (not full_symbol or full_symbol == data_symbol)
+                and cache_now.get('time') == self._frame_stamp(frame)
+                and cache_now.get('length') == len(frame)
+                and cache_now.get('sig') == self._indicator_sig(
+                    info.get('indicators') or []))
+        except Exception:                                    # noqa: BLE001
+            cache_ok = False
+        if custom and previous_full and cache_ok:
+            for entry in custom:
+                raw_key = str(entry.get('key') or '')
+                base, uid = _indicator_split(raw_key)
+                matched = [item for item in previous_full
+                           if isinstance(item, dict)
+                           and self._indicator_item_matches(
+                               item, base, uid)]
+                if matched:
+                    cached_custom.extend(matched)
+                else:
+                    missing_custom.append(entry)
+        else:
+            missing_custom = list(custom)
+        # 同步先标 pending 仅当仍有完全没算过的 custom；已有缓存垫底时
+        # 可以按完整集推增量（后台算完会再推最新值 ✓）
+        payload['pending'] = bool(missing_custom) or builtin_pending
         # ★ v1.3.7-109：pending 时前端"只加不删"会把**已删掉的**旧指标留在图上 ✗
         #   （用户实测：格 1 还挂着一个大写 `tqta_MACD`，删除菜单里又看不到）
         #   → 把"还在算的 key"也告诉前端，前端只保留 `items + pending_keys` 的序列
-        payload['pending_keys'] = [str(item.get('key') or '')
-                                   for item in custom
-                                   if str(item.get('key') or '')]
-        payload['items'] = list(payload.get('items') or []) \
-            + self._compute_personal(
-                frame, personal, errors, frame_key=chart_frame_key,
-                symbol=symbol,
-                cycle=int(frame_cycle or info.get('cycle') or 60),
-                owner=str(page or f'chart:{symbol}'))
+        pending_keys = [str(item.get('key') or '')
+                        for item in missing_custom
+                        if str(item.get('key') or '')]
+        for value in builtin_pending_keys:
+            if value and value not in pending_keys:
+                pending_keys.append(value)
+        payload['pending_keys'] = pending_keys
+        base_items = list(payload.get('items') or [])
+        personal_items = self._compute_personal(
+            frame, personal, errors, frame_key=chart_frame_key,
+            symbol=data_symbol,
+            cycle=int(frame_cycle or info.get('cycle') or 60),
+            owner=str(page or f'chart:{symbol}'))
+        payload['items'] = base_items + list(personal_items) \
+            + list(cached_custom)
         if custom:
-            self._compute_custom(symbol, info, frame, custom, payload, errors,
-                                 frame_key=f'custom:{chart_frame_key}',
-                                 owner=str(page or f'chart:{symbol}'))
+            # ★ 后台线程拿到的是**独立快照**（只含 builtin + personal）：
+            #   以前直接传 `payload` 引用，随后这里又往 payload.items 前插
+            #   策略线/缓存 custom → 后台合并时再插一遍 → 每拍重复累积
+            #   （5→8→11→…把 3000 点数组越堆越多，前端直接卡死 ✗）
+            async_payload = dict(payload)
+            async_payload['items'] = base_items + list(personal_items)
+            async_payload.pop('pending_keys', None)
+            self._compute_custom(
+                data_symbol, info, frame, custom, async_payload, errors,
+                frame_key=f'custom:{chart_frame_key}',
+                owner=str(page or f'chart:{symbol}'))
         _attach_indicator_params(payload, self._with_saved_params(selected))
         _attach_indicator_errors(payload, errors, self._with_saved_params(selected))
         _apply_overlay_override(payload, selected)
         _apply_indicator_styles(payload, selected)
-        if strategy_items:                     # 策略的线放最前（图例上方 ✓）
-            payload['items'] = strategy_items + \
+        if not ready:
+            payload['pending'] = True
+            payload['dataMissing'] = True
+        if strategy_items or overlay_items:     # 策略 / 只读叠加放最前 ✓
+            payload['items'] = list(strategy_items) + list(overlay_items) + \
                 list(payload.get('items') or [])
         if research_items:
             payload['items'] = list(payload.get('items') or []) + \
                 list(research_items)
+        payload['overlays'] = overlay_meta
         payload['researchLayers'] = research_desc
         # 始终带 strategy（空字符串 = 清掉旧策略图例；不传前端会保留旧名 ✗）
         payload['strategy'] = strategy_name
@@ -560,23 +866,31 @@ class IndicatorCommands:
         payload['strategyPath'] = str(
             ((info.get('strategy') or {}).get('path') if isinstance(
                 info.get('strategy'), dict) else '') or '')
+        strat_obj = (info.get('strategy')
+                     if isinstance(info.get('strategy'), dict) else {})
+        payload['strategyParams'] = dict(strat_obj.get('params') or {})
+        payload['strategyParamMeta'] = dict(strat_obj.get('paramMeta') or {})
         # ★ 策略需要的合约数（前端布局菜单：格数 < 这个数就禁用 ✓）
         payload['strategyContracts'] = [
             str(item) for item in (info.get('strategy_contracts') or [])
         ] if strategy_name else []
         # ★ 指标线预警：记住每条线最新值（在后台计算线程里只写内存 ✓）
         self._remember_indicator_values(
-            symbol, str(page or f'chart:{symbol}'),
+            data_symbol, str(page or f'chart:{symbol}'),
             list(payload.get('items') or []))
         # ★ 没传 page（老的 symbol 级调用）→ 归到**规范页**
         #   否则前端会把它广播给同合约的每一页 → 第二页也"长出"策略 ✗
         payload['page'] = str(page or f'chart:{symbol}')
         # ★ 缓存完整结果：同一根 K 线内只更新最后一点时不用重算全历史 ✓
-        if frame is not None and len(frame):
+        if ready and frame is not None and len(frame):
             try:
                 info['_ind_cache'] = {
                     'sig': self._indicator_sig(selected),
+                    # ★ 第 63 轮：缓存标明对应 cell0 实际合约，切格后旧合约
+                    #   同时间戳同长度也不会被误当成同一份缓存 ✓
+                    'symbol': data_symbol,
                     'time': self._frame_stamp(frame),
+                    'first': self._frame_first_stamp(frame),
                     'length': len(frame),
                     'close': float(frame['close'].iloc[-1]),
                     # ★ 缓存对应的是哪一周期 frame：切周期/fallback 旧周期时
@@ -593,23 +907,26 @@ class IndicatorCommands:
                                errors=None, frame=None, thrift=False,
                                defer_custom=False, tab_symbol: str = '',
                                cell: int = 0, tail_rows: int = 0,
-                               owner: str = ''):
+                               owner: str = '', page_info: dict | None = None):
         """指定指标列表 → 指标补丁（复用 indicator_payload 的分支 ✓）
 
         `frame`：调用方已经取到的 K 线（自己取会再查一次行情源 ✓）
         `thrift`：`limit` 只按实际长度（节拍器里每格用，省 CPU ✓）
+        `page_info`：第 53 轮多页支持 —— 传入页级 _PageInfo 时，布局 / 周期 /
+        feed 都按这一页取（否则同合约第二页第 2..N 格会读规范页的周期 ✗）
         """
         from . import indicators as _ind
         from .app import _attach_indicator_params
         info = self.tabs.get(symbol) or {}
-        tab_info = self.tabs.get(tab_symbol) or info
+        tab_info = (page_info if isinstance(page_info, dict)
+                    else (self.tabs.get(tab_symbol) or info))
         layout = tab_info.get('layout') or {}
         cycles = [int(item or 0) for item in (layout.get('cycles') or [])]
         cycle = (cycles[int(cell)]
                  if 0 <= int(cell) < len(cycles) and cycles[int(cell)]
                  else int(tab_info.get('cycle') or info.get('cycle') or 60))
-        feed = (info.get('feed') or pick_feed(self.feeds, symbol)
-                or tab_info.get('feed') or self.current_feed())
+        feed = (tab_info.get('feed') or info.get('feed')
+                or pick_feed(self.feeds, symbol) or self.current_feed())
         if frame is None:
             frame = (feed.klines(symbol, cycle, 500)
                      if feed is not None else None)
@@ -621,13 +938,19 @@ class IndicatorCommands:
                                         and len(frame)) else
                  max(600, len(frame) if frame is not None else 600))
         known = _ind.known_keys()
+
+        def _cell_base(item) -> str:
+            # 同 key 多实例带 `#2` 后缀：必须先拆出基础 key 再分类，
+            # 否则内置指标的第二份会被误丢进完整库 custom → 永久 pending ✗
+            return _indicator_split(str(item.get('key') or ''))[0]
+
         builtin = [item for item in indicators
-                   if str(item.get('key') or '').upper() in known]
+                   if _cell_base(item).upper() in known]
         personal = [item for item in indicators
-                    if str(item.get('key') or '').startswith('pi:')]
+                    if _cell_base(item).startswith('pi:')]
         custom = [item for item in indicators
-                  if str(item.get('key') or '').upper() not in known
-                  and not str(item.get('key') or '').startswith('pi:')]
+                  if _cell_base(item).upper() not in known
+                  and not _cell_base(item).startswith('pi:')]
         # ★ worker 帧缓存按 (页, 合约, 周期) 共享：同合约 9 格不重复传帧 ✓
         cell_frame_key = (
             f'cell:{tab_symbol or symbol}:{symbol}:{int(cycle or 0)}')
@@ -635,7 +958,10 @@ class IndicatorCommands:
             symbol, frame, builtin, limit=limit, errors=errors,
             frame_key=cell_frame_key, tail_rows=tail_rows,
             owner=str(owner or f'chart:{tab_symbol or symbol}'),
-            cycle=int(cycle or 0))
+            cycle=int(cycle or 0), async_owner=tab_info,
+            async_cell=int(cell))
+        builtin_pending = bool(payload.get('pending'))
+        builtin_pending_keys = list(payload.get('pending_keys') or [])
         # ★ 记录本次计算使用的周期（后台完整库签名 / 回调也要用 ✓）
         payload['cycle'] = int(cycle)
         payload['items'] = list(payload.get('items') or []) + \
@@ -650,9 +976,13 @@ class IndicatorCommands:
             # ★ 关键：必须告诉前端**还在算哪些 key**（否则格 2..N 每次
             #   `_push_cell_bars` 推 pending 快照时前端把旧 MACD 线删掉 →
             #   后台算完又加回来 → 副图一闪一闪 ✗ 用户 2026-12-16 实测）
-            payload['pending_keys'] = [
+            pending_keys = [
                 str(item.get('key') or '') for item in custom
                 if str(item.get('key') or '')]
+            for value in builtin_pending_keys:
+                if value and value not in pending_keys:
+                    pending_keys.append(value)
+            payload['pending_keys'] = pending_keys
             self._spawn_cell_custom(str(tab_symbol or symbol), symbol,
                                     int(cell), frame, custom, payload,
                                     limit=limit, errors=errors,
@@ -677,6 +1007,20 @@ class IndicatorCommands:
         _apply_indicator_styles(payload, indicators)
         payload['strategyContracts'] = [
             str(item) for item in (info.get('strategy_contracts') or [])]
+        if builtin_pending and not payload.get('pending'):
+            payload['pending'] = True
+            pending_keys = list(payload.get('pending_keys') or [])
+            for value in builtin_pending_keys:
+                if value and value not in pending_keys:
+                    pending_keys.append(value)
+            payload['pending_keys'] = pending_keys
+        elif builtin_pending:
+            payload['pending'] = True
+            pending_keys = list(payload.get('pending_keys') or [])
+            for value in builtin_pending_keys:
+                if value and value not in pending_keys:
+                    pending_keys.append(value)
+            payload['pending_keys'] = pending_keys
         if not ready:
             # 数据没准备好（占位表）→ 标记一下，调用方**不要**推空补丁 ✓
             payload['pending'] = True
@@ -684,12 +1028,27 @@ class IndicatorCommands:
         return payload
 
 
+    @staticmethod
+    def _frame_first_stamp(frame) -> int:
+        """K 线第一根的纳秒时间戳（窗口滑动判断 ✓）"""
+        if frame is None or len(frame) == 0:
+            return 0
+        try:
+            value = frame['datetime'].iloc[0]
+            return int(getattr(value, 'value', value))
+        except Exception:                                        # noqa: BLE001
+            return 0
+
     def _refresh_indicator_last(self, symbol: str, info: dict,
                                 frame, keys=None, count: int = 1,
-                                frame_cycle: int = 0) -> bool:
+                                frame_cycle: int = 0,
+                                page: str = '',
+                                defer_updates: list | None = None) -> bool:
         """同一根 K 线内只重算尾部 + 只推最后一点（避免全历史重算/传输）✓
 
         返回 False 表示缓存不匹配，调用方应退回完整 ``indicator_payload``。
+        ``defer_updates`` 给定时只收集更新行、不单独推送，由调用方合并成
+        一条统一补丁再发（第 51 轮：策略 + 指标同拍合并）✓
         """
         from . import indicators as _ind
         cache = info.get('_ind_cache') or {}
@@ -700,6 +1059,14 @@ class IndicatorCommands:
         if (not cache or frame is None or len(frame) == 0
                 or cache.get('sig') != self._indicator_sig(
                     info.get('indicators') or [])):
+            return False
+        # ★ 窗口滑动了（第一根时间变了：新 K 线挤掉最旧一根）→ 尾部增量
+        #   会把旧行留着再 append 新行（3000→3001→3002…），前端时间轴压缩
+        #   也会整体错位 → 返回 False 让调用方走完整重算覆盖旧序列 ✓
+        first_now = self._frame_first_stamp(frame)
+        cached_first = cache.get('first')
+        if (cached_first is not None and first_now
+                and int(cached_first) != first_now):
             return False
         known = _ind.known_keys()
         builtin = [item for item in selected
@@ -724,16 +1091,19 @@ class IndicatorCommands:
             symbol, tail, builtin, limit=tail_len,
             frame_key=tail_frame_key,
             owner=f'chart:{symbol}',
-            cycle=int(frame_cycle or info.get('cycle') or 60))
+            cycle=int(frame_cycle or info.get('cycle') or 60),
+            async_owner=info)
         tail_items = list(payload.get('items') or []) \
             + self._compute_personal(
                 tail, personal, frame_key=tail_frame_key,
                 symbol=symbol,
                 cycle=int(frame_cycle or info.get('cycle') or 60),
                 owner=f'chart:{symbol}')
+        cache_items = list(cache.get('items') or [])
         current = {str(item.get('key')): item
-                   for item in (cache.get('items') or [])}
+                   for item in cache_items if isinstance(item, dict)}
         updates = []
+        replaced: dict = {}
         n_tail = max(1, int(count or 1))
         for item in tail_items:
             key = str(item.get('key') or '')
@@ -749,6 +1119,10 @@ class IndicatorCommands:
             rows = old.get('data')
             if not isinstance(rows, list):
                 continue
+            # ★ 第 51 轮：复制 rows 再更新，避免原地修改与 `_ind_full_items`
+            #   共享的 list/dict（否则统一差分看不到同拍指标变化）✓
+            rows = [list(row) if isinstance(row, (list, tuple)) else row
+                    for row in rows]
             for row in tail_rows:
                 if rows and rows[-1] and rows[-1][0] == row[0]:
                     rows[-1] = row
@@ -760,6 +1134,9 @@ class IndicatorCommands:
                         if rows[index] and rows[index][0] == row[0]:
                             rows[index] = row
                             break
+            updated_item = dict(old)
+            updated_item['data'] = rows
+            replaced[key] = updated_item
             updates.append({'key': key, 'kind': item.get('kind'),
                             'data': tail_rows,
                             'color': item.get('color'),
@@ -768,9 +1145,14 @@ class IndicatorCommands:
                             'downColor': item.get('downColor')})
         if not updates:
             return False
+        cache['items'] = [
+            replaced.get(str(item.get('key') or ''), item)
+            if isinstance(item, dict) else item
+            for item in cache_items]
         try:
             cache['close'] = float(frame['close'].iloc[-1])
             cache['time'] = self._frame_stamp(frame)
+            cache['first'] = first_now
             # 新 K 线是增量的，但 frame 长度已经变了；不同步会让下一拍
             # 误判为「缓存不匹配」→ 每拍都全量重算。
             cache['length'] = len(frame)
@@ -778,9 +1160,20 @@ class IndicatorCommands:
                 cache['cycle'] = int(frame_cycle)
         except Exception:                                    # noqa: BLE001
             ...
+        if defer_updates is not None:
+            defer_updates.extend(updates)
+            return True
         self.push({'type': 'indicator', 'symbol': symbol,
+                   'page': str(page or f'chart:{symbol}'),
                    'mode': 'last', 'items': updates,
                    'strategy': (info.get('strategy') or {}).get('name', '')})
+        full_items = info.get('_ind_full_items')
+        if isinstance(full_items, list):
+            info['_ind_full_items'] = [
+                replaced.get(str(item.get('key') or ''), item)
+                if isinstance(item, dict) else item
+                for item in full_items]
+        info['_ind_full_symbol'] = self._info_data_symbol(info, symbol)
         return True
 
     def _indicator_intervals(self):
@@ -798,7 +1191,8 @@ class IndicatorCommands:
         return (ms('indicator_refresh_interval_ms', 1000),
                 bool(values.get('indicator_custom_new_bar', False)))
 
-    def picker_items(self):
+    def picker_items(self, *, allow_background: bool = False,
+                     on_ready=None):
         """指标选择器条目：常用 6 个 + 完整库 + 个人（带 provider / section ✓）"""
         from . import indicator_catalog as _cat
         from . import personal as _pi
@@ -809,7 +1203,10 @@ class IndicatorCommands:
         # ★ 「常用」组已删除（P59）：选择器里只有 minibt 指标库的内容 ✓
         items = []
         try:
-            catalog = _cat.catalog()
+            if allow_background:
+                catalog = _cat.catalog_async(on_ready=on_ready)
+            else:
+                catalog = _cat.catalog()
         except Exception as error:                               # noqa: BLE001
             # 目录构建失败（某个库 import 炸了）→ 记下来，别让选择器全空 ✗
             catalog = []
@@ -989,9 +1386,62 @@ class IndicatorCommands:
                 if old.get(field) != item.get(field):
                     return None
             row = {'key': key, 'kind': kind}
-            tail = self._tail_rows(old.get('data'), item.get('data'))
-            if tail is None:
-                return None
+            old_data = old.get('data')
+            new_data = item.get('data')
+            drop_before = 0
+            tail = None
+            # ★ 行情窗口滑动（丢掉最旧一根 / 多根）：旧的完整数据比新数据
+            #   多出开头若干根 → 裁掉这些旧点再压成尾部增量，前端 `dropBefore`
+            #   同步裁剪本地序列，不再为每根新 K 线推 500KB 级全量指标 ✓
+            if kind in ('line', 'hist') and isinstance(old_data, list) \
+                    and isinstance(new_data, list) and old_data and new_data:
+                try:
+                    old_start = int(old_data[0][0])
+                    new_start = int(new_data[0][0])
+                except Exception:                                # noqa: BLE001
+                    old_start = new_start = 0
+                if new_start > old_start:
+                    lo, hi = 0, len(old_data)
+                    while lo < hi:
+                        mid = (lo + hi) // 2
+                        try:
+                            stamp = int(old_data[mid][0])
+                        except Exception:                        # noqa: BLE001
+                            return None
+                        if stamp < new_start:
+                            lo = mid + 1
+                        else:
+                            hi = mid
+                    cut = lo
+                    if cut <= 0 or cut >= len(old_data):
+                        return None
+                    cropped = old_data[cut:]
+                    tail = self._tail_rows(cropped, new_data)
+                    if tail is None and self._is_strategy_line(old, item):
+                        # ★ 第 53 轮：纯滚动类策略线（窗口滑动后只有左端热身段
+                        #   数值变化，稳定重叠区逐点一致）→ 安全走 dropBefore：
+                        #   只发尾部新增行，不再交替整推 full patch ✓
+                        tail = self._rolling_strategy_tail(cropped, new_data)
+                    if tail is None:
+                        # EWM 类内置指标（MACD / KDJ …）换了窗口后历史起点
+                        # 变了，重叠时间戳的数值会有极微小漂移 → 尾部增量
+                        # 近似只更新最后 1~2 根（和同根 K 线增量同一口径）✓
+                        src = str(item.get('source')
+                                  or old.get('source') or '').upper()
+                        if src in {'MA', 'EMA', 'BOLL', 'MACD', 'KDJ', 'RSI'}:
+                            width = min(int(self.IND_LAST_MAX_ROWS),
+                                        max(1, len(new_data) - len(cropped))
+                                        + 1)
+                            tail = list(new_data[-width:])
+                        else:
+                            return None
+                    drop_before = new_start
+            if not drop_before:
+                tail = self._tail_rows(old_data, new_data)
+                if tail is None:
+                    return None
+            if drop_before:
+                row['dropBefore'] = int(drop_before)
             if tail:
                 row['data'] = tail
             for field in ('markers', 'shapeRows'):
@@ -1017,6 +1467,41 @@ class IndicatorCommands:
         return {'type': 'indicator', 'symbol': payload.get('symbol'),
                 'page': payload.get('page'), 'mode': 'last',
                 'items': updates, 'strategy': payload.get('strategy', '')}
+
+    @staticmethod
+    def _is_strategy_line(old, item) -> bool:
+        """策略编辑器画出的 `editor:` 线（或带 editor source 的线）✓"""
+        key = str((item or {}).get('key') or (old or {}).get('key') or '')
+        source = str((item or {}).get('source') or (old or {}).get('source')
+                     or '')
+        return key.startswith('editor:') or source.startswith('editor:')
+
+    def _rolling_strategy_tail(self, cropped, new_data):
+        """纯滚动类策略线的窗口滑动尾部裁剪（第 53 轮）✓
+
+        前提：窗口滑动后 `cropped` 与 `new_data[:len(cropped)]` 重叠区逐点完全
+        一致（纯滚动类策略线）；累计型 / 递归型策略线会整体漂移，不会通过这项
+        检查 → 仍走整推。通过后只需追加窗口右端新增的 0~IND_LAST_MAX_ROWS 行，
+        前端 `dropBefore` 裁掉旧起点即可；返回 `None` 表示不安全，调用方回退整推。
+        """
+        if not isinstance(cropped, list) or not isinstance(new_data, list):
+            return None
+        n = len(cropped)
+        if n == 0 or len(new_data) < n:
+            return None
+        extra = len(new_data) - n
+        if extra > int(self.IND_LAST_MAX_ROWS):
+            return None
+        # 重叠区必须**逐点完全一致**（含时间戳）才允许只裁剪起点 + 追加尾部：
+        # 前端 `dropBefore` 只删旧起点、不重写重叠区；若热身段数值有变，
+        # 裁剪后旧值仍会留在图上 → 必须回退整推 ✓
+        for index in range(n):
+            try:
+                if cropped[index] != new_data[index]:
+                    return None
+            except Exception:                                # noqa: BLE001
+                return None
+        return list(new_data[n:])
 
     def _drop_failed_indicators(self, symbol: str, info: dict,
                                 failed: dict[str, str]) -> None:
@@ -1273,17 +1758,46 @@ class IndicatorCommands:
         return out
 
 
+    @staticmethod
+    def _info_data_symbol(info, symbol: str = '') -> str:
+        """页信息里 cell0 的实际合约（没有布局时回退页签主合约）✓"""
+        if isinstance(info, dict):
+            layout = info.get('layout') or {}
+            if isinstance(layout, dict):
+                cells = layout.get('cells') or []
+                if cells and isinstance(cells[0], dict):
+                    value = str(cells[0].get('symbol') or '')
+                    if value:
+                        return value
+                syms = layout.get('symbols') or []
+                if syms and syms[0]:
+                    return str(syms[0])
+        return str(symbol or '')
+
     def _push_indicator(self, payload, info=None) -> None:
         """推指标补丁：能压成增量就压（避免每秒全量重绘 ✗）✓"""
         if info is None:
             self.push(payload)
             return
-        prev = info.get('_ind_full_items') or []
+        # ★ 第 78 轮：本次补丁已带最新只读叠加（indicator_payload / 策略刷新
+        #   载荷都含 `overlays`）→ 清掉本拍延迟叠加载荷，不再兜底重复推 ✓
+        if isinstance(payload, dict) and 'overlays' in payload:
+            info.pop('_overlay_pending_push', None)
+        data_symbol = self._info_data_symbol(
+            info, (payload or {}).get('symbol'))
+        bound = str(info.get('_ind_full_symbol') or '')
+        prev = list(info.get('_ind_full_items') or [])
+        if bound and bound != data_symbol:
+            # ★ 第 64 轮：缓存基线绑定 cell0 实际合约 —— 切格后旧合约基线
+            #   既不参与差分，也不继续留在页信息里 ✓
+            prev = []
+            info.pop('_ind_full_items', None)
+            info.pop('_ind_full_symbol', None)
         patch = self._ind_last_patch(prev, payload)
-        # ★ `pending` 缺 TV / 完整库的线 → 不能当"全量基线"，否则下一拍
-        #   真正的完整版和它条数不同 → 永远压缩不成增量 → 闪 ✗
+        # ★ 只有完整 item 集（含已算好的完整库指标）才能当增量基线 ✓
         if not (payload or {}).get('pending'):
             info['_ind_full_items'] = list((payload or {}).get('items') or [])
+            info['_ind_full_symbol'] = data_symbol
         if patch is not None and patch.get('nochange'):
             return                      # 这拍什么都没变 → 不推（避免整推闪 ✗）
         self.push(patch or payload)
@@ -1375,7 +1889,11 @@ class IndicatorCommands:
         cache.pop(key, None)
         cache[key] = {'items': list(items or []),
                       'errors': dict(errors or {})}
-        while len(cache) > 128:
+        # ★ 内存上限：完整库指标结果每份都含整段 K 线数据，且 cache key
+        #   带最后一根收盘价（实时每秒变化）→ 旧上限 128 会让几十～上百份
+        #   大结果常驻内存（回放退出后仍不回落的主因之一）。只保留最近少量
+        #   结果，未命中时本来就会重算，不影响功能 ✓
+        while len(cache) > 12:
             cache.pop(next(iter(cache)), None)
 
 

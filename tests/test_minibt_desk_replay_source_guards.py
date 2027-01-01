@@ -50,3 +50,20 @@ def test_indicator_key_module_exists():
     module = (DESK / 'indicator-key.ts').read_text(encoding='utf-8')
     assert 'export function normalizeIndicatorKey(' in module
     assert 'export function dedupeIndicatorItems<' in module
+
+
+def test_set_cell_bars_ignores_live_patches_while_replaying():
+    """回放中格 2..N 的实时 K 线补丁必须和格 1 一样被忽略 ✓
+
+    以前 `setBars` 有 replaying 闸门，但 `setCellBars`（格 2..N）没有 →
+    后端实时推送会往格 2 的回放历史里塞最新 2 根 K 线，下一拍被回放覆盖，
+    表现为“回放隔一段时间冒出两根孤立 K 线 / 只剩指标没有 K 线”。
+    """
+    page = (DESK / 'chart-page.ts').read_text(encoding='utf-8')
+    body = page.split('setCellBars(index: number', 1)[1]
+    body = body.split('const cell = Math.max', 1)[0]
+    assert 'if (this.replaying) return;' in body
+    # 格 1 的 setBars 也保留同样闸门 ✓
+    bars_body = page.split('setBars(bars: ChartBar[]', 1)[1]
+    bars_body = bars_body.split('if (bars && bars.length)', 1)[0]
+    assert 'if (this.replaying) return;' in bars_body

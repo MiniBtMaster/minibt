@@ -284,6 +284,8 @@ class DeskWindow:
             'transport': 'qt',
             'theme': getattr(desk, 'theme', 'dark'),
             'title': getattr(desk, 'title', ''),
+            # ★ 原生标题栏已隐藏（frameless）→ 顶栏显示最小化/最大化/关闭 ✓
+            'windowControls': True,
         }
         mode = str(_os.environ.get('MINIBT_DESK_TRANSPORT') or 'ws').lower()
         if mode not in ('qt', 'qwebchannel', 'off'):
@@ -315,6 +317,9 @@ class DeskWindow:
             ...
         self.webview = self.panel.webview
         self.win = self.panel.win
+        # ★ 隐藏系统原生标题栏（左边「minibt桌面端」+ 右边最小化/最大化/关闭）：
+        #   改由前端顶栏右侧的三个自绘按钮控制窗口 ✓
+        self._apply_frameless(parent)
         # ★ 顶栏「微信」二维码是远程 https 图片；QtWebEngine 的 file:// 页面
         #   默认不允许访问远程资源（`LocalContentCanAccessRemoteUrls=false`）→
         #   这里打开，否则二维码图片永远加载不出来 ✗
@@ -815,6 +820,217 @@ class DeskWindow:
     def show(self) -> None:
         self.webview.setWindowTitle(self.desk.title)
         self.webview.show()
+        self._connect_window_state()
+        # 启动后补发一次窗口状态：若窗口以最大化启动 / Windows 记住最大化状态，
+        # 让前端立刻去掉圆角外留白（desk-window-maximized）✓
+        try:
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(1200, lambda: self._emit_window_state(force=True))
+        except Exception:                                    # noqa: BLE001
+            ...
+
+    def _apply_frameless(self, parent=None) -> None:
+        """隐藏系统原生标题栏；任务栏 / Alt+Tab 仍保留窗口标题 ✓
+
+        同时开启顶层窗口透明背景：网页四周留 10px 透明区绘制圆角卡片的外阴影
+        （仿微信窗口边框；界面样式在 desk.css 的 .desk-frameless 规则里）✓
+        """
+        if parent is not None:
+            return
+        if not hasattr(self.webview, 'windowFlags'):
+            return
+        try:
+            from PyQt6.QtCore import Qt
+            flags = self.webview.windowFlags()
+            self.webview.setWindowFlags(
+                flags | Qt.WindowType.FramelessWindowHint)
+            self._frameless = True
+            # 透明顶层窗口 + 透明页面背景：否则 CSS 外留白区会渲染成不透明底色，
+            # 圆角外阴影显示不出来 ✗
+            try:
+                self.webview.setAttribute(
+                    Qt.WidgetAttribute.WA_TranslucentBackground, True)
+                self.webview.setAutoFillBackground(False)
+                page = self.webview.page()
+                if page is not None:
+                    from PyQt6.QtGui import QColor
+                    page.setBackgroundColor(QColor(0, 0, 0, 0))
+            except Exception:                                # noqa: BLE001
+                ...
+            # ★ 顶层原生窗口也裁成同样的 12px 圆角：只靠 CSS 圆角时，
+            #   窗口四角透明区域会露出底层直角背景 ✓
+            self._apply_window_mask()
+            self._install_window_mask_watcher()
+        except Exception as error:                           # noqa: BLE001
+            self._frameless = False
+            print(f'[desk] 隐藏原生标题栏失败: {error!r}', flush=True)
+
+    def _apply_window_mask(self) -> None:
+        """按 CSS 窗口圆角（12px）裁剪原生窗口；最大化 / 全屏时清掉 ✓"""
+        try:
+            from PyQt6.QtCore import QRectF
+            from PyQt6.QtGui import QPainterPath, QRegion
+            web = self.webview
+            if not getattr(self, '_frameless', False):
+                return
+            try:
+                if ((hasattr(web, 'isMaximized') and web.isMaximized())
+                        or (hasattr(web, 'isFullScreen')
+                            and web.isFullScreen())):
+                    if hasattr(web, 'clearMask'):
+                        web.clearMask()
+                    return
+            except Exception:                                # noqa: BLE001
+                ...
+            if not hasattr(web, 'rect') or not hasattr(web, 'setMask'):
+                return
+            rect = web.rect()
+            width = float(getattr(rect, 'width', lambda: 0)())
+            height = float(getattr(rect, 'height', lambda: 0)())
+            if width <= 0 or height <= 0:
+                return
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(0, 0, width, height), 12.0, 12.0)
+            web.setMask(QRegion(path.toFillPolygon().toPolygon()))
+        except Exception:                                    # noqa: BLE001
+            ...
+
+    def _install_window_mask_watcher(self) -> None:
+        """窗口尺寸 / 状态变化时重算原生圆角裁剪（只装一次）✓"""
+        if getattr(self, '_mask_watcher', None) is not None:
+            return
+        try:
+            from PyQt6.QtCore import QEvent, QObject
+            web = self.webview
+            if not hasattr(web, 'installEventFilter'):
+                return
+            owner = self
+
+            class _WindowMaskWatcher(QObject):
+                def eventFilter(self, _obj, event):          # noqa: N802
+                    try:
+                        if event.type() in (
+                                QEvent.Type.Resize,
+                                QEvent.Type.Show,
+                                QEvent.Type.WindowStateChange):
+                            owner._apply_window_mask()
+                    except Exception:                        # noqa: BLE001
+                        ...
+                    return False
+
+            watcher = _WindowMaskWatcher()
+            web.installEventFilter(watcher)
+            self._mask_watcher = watcher
+        except Exception:                                    # noqa: BLE001
+            ...
+
+    def _connect_window_state(self) -> None:
+        if getattr(self, '_window_state_connected', False):
+            return
+        try:
+            handle = self.webview.windowHandle()
+            signal = getattr(handle, 'windowStateChanged', None)
+            if signal is not None and hasattr(signal, 'connect'):
+                signal.connect(self._on_window_state_changed)
+                self._window_state_connected = True
+        except Exception:                                    # noqa: BLE001
+            ...
+
+    def _on_window_state_changed(self, *_args) -> None:
+        self._apply_window_mask()
+        self._emit_window_state()
+
+    def _emit_window_state(self, *, force: bool = False) -> None:
+        """把最大化 / 还原状态推给前端（按钮图标 / 提示切换）✓"""
+        try:
+            maximized = bool(self.webview.isMaximized())
+        except Exception:                                    # noqa: BLE001
+            return
+        if not force and maximized == getattr(self, '_last_window_state', None):
+            return
+        self._last_window_state = maximized
+        patch = {'type': 'window_state', 'maximized': maximized}
+        try:
+            push = getattr(self.desk, 'push', None)
+            if callable(push):
+                push(patch)
+                return
+        except Exception:                                    # noqa: BLE001
+            ...
+        try:
+            self._send(_protocol.encode_patch(patch))
+        except Exception:                                    # noqa: BLE001
+            ...
+
+    def minimize(self) -> bool:
+        """顶栏「最小化」按钮 ✓"""
+        try:
+            self.webview.showMinimized()
+            return True
+        except Exception:                                    # noqa: BLE001
+            return False
+
+    def toggle_maximize(self) -> bool:
+        """顶栏「最大化 / 还原」按钮 ✓"""
+        try:
+            if self.webview.isMaximized():
+                self.webview.showNormal()
+            else:
+                self.webview.showMaximized()
+            self._emit_window_state(force=True)
+            return True
+        except Exception:                                    # noqa: BLE001
+            return False
+
+    def request_close(self) -> bool:
+        """顶栏「关闭」按钮：走 webview.close()（保留未保存文件确认）✓"""
+        try:
+            self.webview.close()
+            return True
+        except Exception:                                    # noqa: BLE001
+            try:
+                self.close()
+                return True
+            except Exception:                                # noqa: BLE001
+                return False
+
+    def begin_system_move(self) -> bool:
+        """无边框窗口拖动：交给系统窗口管理器（鼠标按住顶栏空白处）✓"""
+        try:
+            handle = self.webview.windowHandle()
+            if handle is not None and hasattr(handle, 'startSystemMove'):
+                return bool(handle.startSystemMove())
+        except Exception:                                    # noqa: BLE001
+            ...
+        return False
+
+    def begin_system_resize(self, edge: str = '') -> bool:
+        """无边框窗口缩放：按边缘方向交给系统 resize（left/right/top/bottom 组合）✓"""
+        try:
+            from PyQt6.QtCore import Qt
+            tokens = [part for part in
+                      str(edge or '').strip().lower()
+                      .replace('_', '-').split('-') if part]
+            flags = []
+            if 'left' in tokens:
+                flags.append(Qt.Edge.LeftEdge)
+            if 'right' in tokens:
+                flags.append(Qt.Edge.RightEdge)
+            if 'top' in tokens:
+                flags.append(Qt.Edge.TopEdge)
+            if 'bottom' in tokens:
+                flags.append(Qt.Edge.BottomEdge)
+            if not flags:
+                return False
+            edges = flags[0]
+            for flag in flags[1:]:
+                edges |= flag
+            handle = self.webview.windowHandle()
+            if handle is not None and hasattr(handle, 'startSystemResize'):
+                return bool(handle.startSystemResize(edges))
+        except Exception:                                    # noqa: BLE001
+            ...
+        return False
 
     def setWindowTitle(self, title: str) -> None:
         self.webview.setWindowTitle(title)
@@ -847,16 +1063,21 @@ class DeskWindow:
                 timer.stop()
         except Exception:                                    # noqa: BLE001
             ...
+        # ★ 先记下实盘实例：`Desk.close()` 内部会 stop 策略实盘（silent+wait）；
+        #   若子进程卡住没退出，下面还要用 live.running 做最后兜底 ✓
+        live = None
+        try:
+            live = getattr(self.desk, '_strategy_live', None)
+        except Exception:                                    # noqa: BLE001
+            ...
         try:
             self.desk.close()
         except Exception:                                    # noqa: BLE001
             ...
-        # ★ 关窗口前**停掉策略实盘**：否则 desk 进程还在后台跑 →
-        #   关掉界面后仍在下单（用户实测 ✗）
-        live = None
         try:
-            live = getattr(self.desk, '_strategy_live', None)
-            self.desk.stop_strategy_live()
+            if (getattr(self.desk, '_strategy_lives', None)
+                    or getattr(self.desk, '_strategy_live', None) is not None):
+                self.desk.stop_strategy_live()
         except Exception:                                    # noqa: BLE001
             ...
         # ★ 停止后如果实盘线程还没退（tqsdk 的 `close()` 可能卡住）→ 直接

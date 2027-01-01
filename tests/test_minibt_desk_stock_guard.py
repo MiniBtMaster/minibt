@@ -78,6 +78,13 @@ def test_trade_paths_are_not_guarded():
     block = src.split('class StockFeed(BaseFeed):', 1)[1]
     assert 'def _guarded(' in block
     # 只有行情类（stock_rows / klines / quotes）用 guarded
-    for name in ('stock_rows', 'klines', 'quotes'):
+    # （股票报价现在由 `_stock_quote_fetch` 内部走 `_guarded`，主线程优先读缓存）
+    for name in ('stock_rows', 'klines'):
         part = block.split(f'def {name}(', 1)[1].split('\n    def ', 1)[0]
         assert '_guarded(' in part, name
+    quotes_part = block.split('def quotes(', 1)[1].split('\n    def ', 1)[0]
+    assert ('_guarded(' in quotes_part
+            or '_stock_quote_fetch(' in quotes_part), 'quotes'
+    fetch_part = block.split('def _stock_quote_fetch(', 1)[1].split(
+        '\n    def ', 1)[0]
+    assert '_guarded(' in fetch_part, '_stock_quote_fetch'

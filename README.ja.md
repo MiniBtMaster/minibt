@@ -31,7 +31,7 @@
 
 <p align="center"><img src="docs/assets/desk-home.png" alt="minibt desk オフラインワークスペース"></p>
 
-> スクリーンショット：`minibt desk --offline`（v1.4.1、Windows、同梱の `l2609_60` サンプルデータ）。
+> スクリーンショット：`minibt desk --offline`（v1.4.2、Windows、同梱の `l2609_60` サンプルデータ）。
 > 同梱 CSV（`sample_btc_daily`、`sample_eth_daily`、`sample_spy_daily` と先物サンプル）はすべて**合成デモデータ**で、実際のマーケットデータではありません。
 
 ## オープンな設計

@@ -52,8 +52,10 @@ class ChartCommands:
         #   这样所有老代码（按 symbol 写策略 / 布局）照旧生效，第一页行为不变 ✓
         if symbol and page == f'chart:{symbol}':
             return self.tabs.setdefault(symbol, {})
-        store = getattr(self, '_page_infos', None)
-        if store is None:
+        # ★ 用实例自己的 dict：`_page_infos` 是类属性 `{}` 时以前直接原地改它
+        #   → 多个 Desk 实例 / 测试之间互相串页信息 ✗
+        store = self.__dict__.get('_page_infos')
+        if not isinstance(store, dict):
             store = self._page_infos = {}
         info = store.get(page)
         if not isinstance(info, self._PageInfo):
@@ -64,7 +66,14 @@ class ChartCommands:
         elif symbol:
             dict.__setitem__(info, 'symbol', symbol)
             info.parent = self.tabs.setdefault(symbol, {})
+        info.page = page
         return info
+
+    def _save_page_info(self, tab: str, info: dict) -> None:
+        """保存页状态：规范页 / 普通 dict 写回 `self.tabs[tab]`；页包装器写本地即持久 ✓"""
+        if isinstance(info, self._PageInfo):
+            return
+        self.tabs[tab] = info
 
     def tab_length(self, info: dict | None = None) -> int:
         """当前图表应使用的 K 线长度。
@@ -173,13 +182,13 @@ class ChartCommands:
             ...
         profile = os.environ.get('MINIBT_DESK_PROFILE') == '1'
         timings = {}
+        refresh_started = time.perf_counter()
 
         def timed(name, fn):
-            if not profile:
-                return fn()
             before = time.perf_counter()
             value = fn()
-            timings[name] = time.perf_counter() - before
+            timings[name] = timings.get(name, 0.0) + (
+                time.perf_counter() - before)
             return value
 
         # ★ P0-4：按当前可见页刷新（后台 tab 降频：每 4 拍 = 2s 一次）
@@ -226,19 +235,22 @@ class ChartCommands:
             cell0_symbol = layout_symbols[0] if layout_symbols else symbol
             feed = (pick_feed(self.feeds, cell0_symbol)
                     or info.get('feed') or self.current_feed())
-            # ★ Talyx 式断线：已经标记断开 → 不再每拍拉取 / 重试，等用户点重连 ✓
+            # ★ Talyx 式断线：先暂停每拍重试；行情源恢复 live 并冷却后
+            #   自动重试一次，避免重连后永久卡在「行情断开」✓
             if info.get('_market_disconnected'):
-                timed('market_status', lambda: self._maybe_push_market_status(
-                    symbol, info, feed))
-                continue
+                if self._maybe_auto_retry_market_disconnected(info, feed):
+                    timed('market_status', lambda: self._maybe_push_market_status(
+                        symbol, info, feed))
+                    continue
             if (feed is not None and not getattr(self, 'offline', False)
                     and not bool(getattr(feed, 'available', lambda: True)())):
                 self._mark_market_disconnected(
                     symbol, info, feed, '行情连接已断开（行情源未连接）')
                 continue
             # ★ A8 前半：行情状态 / 失败原因 / 重试（状态变化才推，不刷屏）✓
-            timed('market_status', lambda: self._maybe_push_market_status(
-                symbol, info, feed))
+            if not info.get('_market_retry_pending'):
+                timed('market_status', lambda: self._maybe_push_market_status(
+                    symbol, info, feed))
             if feed is None:
                 continue
             length = self.tab_length(info)
@@ -269,7 +281,25 @@ class ChartCommands:
                     and now_mono - checked_at < 2.0):
                 self._push_watch_payloads(symbol, cell0_symbol, feed, timed,
                                           skip_market=True)
-                timed('cell_bars', lambda: self._push_cell_bars(symbol, info))
+                changed_pages: list = []
+                timed('cell_bars', lambda: self._push_cell_bars_pages(
+                    symbol, info, changed_out=changed_pages))
+                if changed_pages:
+                    timed(
+                        'page_sidecars',
+                        lambda: self._refresh_page_cell0_sidecars(
+                            symbol, changed_pages))
+                # ★ 第 60 轮：行情版本未变会跳过本拍指标/策略合并；若此时已有
+                #   暂存的策略补丁（后台策略结果在 tick 开头应用），先别在
+                #   `_flush_deferred_indicator_pushes` 单独推出去 → 留到下一次
+                #   真实刷新与指标尾部增量合并成一条补丁 ✓
+                if isinstance(info.get('_pending_strategy_payload'), dict) \
+                        and info.get('indicators'):
+                    info['_ind_defer_hold'] = True
+                # ★ 第 74 轮：非规范页（chart:X~2）的暂存策略补丁也要 hold；
+                #   否则 `_flush_deferred_indicator_pushes` 会在本拍单独推一条
+                #   策略补丁，不能与本页下一次指标尾部增量合并 ✗
+                self._hold_pending_strategy_pages(symbol, info)
                 continue
             info['_kline_checked_at'] = now_mono
             fetch_error = False
@@ -319,8 +349,14 @@ class ChartCommands:
                 frame_cache = ({(id(feed), str(cell0_symbol),
                                  int(info.get('cycle') or 60)): frame}
                                if frame is not None else {})
-                timed('cell_bars', lambda: self._push_cell_bars(
-                    symbol, info, frame_cache))
+                changed_pages: list = []
+                timed('cell_bars', lambda: self._push_cell_bars_pages(
+                    symbol, info, frame_cache, changed_out=changed_pages))
+                if changed_pages:
+                    timed(
+                        'page_sidecars',
+                        lambda: self._refresh_page_cell0_sidecars(
+                            symbol, changed_pages))
                 continue
             # ★ 「根数」必须数**真正有数据的**行：天勤的 `get_kline_serial`
             #   在历史还没下载完时返回的是**定长占位表**（`datetime = 0`、
@@ -342,17 +378,47 @@ class ChartCommands:
                         continue
                 else:
                     empty_since = float(info.get('_kline_empty_since') or 0.0)
+                    available = True
+                    try:
+                        available = bool(feed.available())
+                    except Exception:                        # noqa: BLE001
+                        available = False
+                    grace = float(self.KLINE_EMPTY_GRACE)
+                    if available and not self.offline:
+                        try:
+                            health = self._feed_health_of(feed)
+                            if str(health.get('state') or '') == 'live':
+                                # ★ 刚重连 / 刚切账户后历史从免费行情源下载较慢，
+                                #   源已 live 时别 15 秒就判“行情断开”吓人 ✓
+                                grace = max(grace, float(
+                                    getattr(self, 'KLINE_EMPTY_GRACE_LIVE',
+                                            45.0)))
+                        except Exception:                    # noqa: BLE001
+                            ...
                     if not empty_since:
                         info['_kline_empty_since'] = now_fail
-                    elif (now_fail - empty_since >= 4.0
+                    elif (now_fail - empty_since >= grace
                           and not info.get('_cycle_wait')):
+                        # ★ 刚启动 / 刚订阅时 TqSdk 历史常要 5~10 秒才从占位表
+                        #   变成有效 K 线：以前 4 秒就判「行情无数据」并停掉整页
+                        #   刷新 → 图看起来连不上（紧接着点重连又容易叠加别的问题）。
+                        #   宽限提高；而且行情源本身可用时只标记这一页，不写坏
+                        #   全局行情源状态（右侧栏 failed vs 首页 connected ✗）✓
                         self._mark_market_disconnected(
                             symbol, info, feed,
-                            '行情无数据（网络 / 行情源可能已断开）')
+                            '行情无数据（网络 / 行情源可能已断开）',
+                            note_feed=not available)
                         continue
             else:
                 info.pop('_kline_empty_since', None)
                 info.pop('_kline_error_since', None)
+                if info.pop('_market_retry_pending', None):
+                    # 断线自动重试成功 → 主动推一次 live 状态，清掉左上角断线提示 ✓
+                    info.pop('_market_status_sig', None)
+                    try:
+                        self._maybe_push_market_status(symbol, info, feed)
+                    except Exception:                        # noqa: BLE001
+                        ...
             wait = info.get('_cycle_wait')
             wait_cycle = int(wait.get('cycle') or 0) if isinstance(
                 wait, dict) else 0
@@ -488,22 +554,383 @@ class ChartCommands:
             if frame is not None and not using_fallback:
                 frame_cache[(id(feed), str(cell0_symbol),
                              int(info.get('cycle') or 60))] = frame
-            timed('cell_bars', lambda: self._push_cell_bars(
+            timed('cell_bars', lambda: self._push_cell_bars_pages(
                 symbol, info, frame_cache))
-            timed('strategy', lambda: self._update_strategy_items(
+            timed('strategy', lambda: self._update_strategy_pages(
+                symbol, info, frame, frame_cache,
+                main_symbol=cell0_symbol, defer_push=True))
+            timed('overlays', lambda: self._update_realtime_overlays(
                 symbol, info, frame, main_symbol=cell0_symbol))
             ind_cycle = (fallback_cycle if using_fallback
                          else current_cycle)
+            info['_ind_defer_hold'] = False
             timed('indicator', lambda: self._refresh_indicators(
                 symbol, info, bars, frame, frame_cycle=ind_cycle))
             if cheap_state is not None:
                 info['_kline_cheap_state'] = cheap_state
-        if profile and timings:
+        refresh_total = time.perf_counter() - refresh_started
+        if timings and (profile or refresh_total >= 0.4):
             detail = ' '.join(f'{name}={value:.3f}s'
                               for name, value in sorted(
                                   timings.items(),
                                   key=lambda item: item[1], reverse=True))
-            self.push_log(f'[性能] 看盘 tab 明细：{detail}', 'info')
+            self.push_log(
+                f'[性能] 看盘 tab 明细（共 {refresh_total:.2f}s）：{detail}',
+                'info')
+        try:
+            self._flush_deferred_indicator_pushes()
+        except Exception:                                        # noqa: BLE001
+            ...
+
+    def _refresh_page_cell0(self, tab: str, page_info: dict, page: str,
+                            frame_cache: dict | None = None,
+                            changed_out: list | None = None) -> None:
+        """第 63 轮：非规范页（`chart:X~2`）第 1 格（cell0）的页级刷新 ✓
+
+        以前 `_refresh_tabs` 只刷新规范页 `tabs[X]` 的 cell0；第 2 页单格
+        （`layout.symbols` 只有 1 个）在 `_push_cell_bars_pages` 里被直接
+        `continue` 跳过 → 第 2 页 K 线 / 指标停在打开时快照，换周期 / 新
+        行情都不会动。这里用页级 `_kline_*` / `_ind_cache` 状态逐页刷新
+        cell0：全量/增量判断、补丁带 `page`、指标也只推本页 ✓
+        """
+        if page_info.get('_load_cancelled') or page_info.get(
+                '_market_disconnected'):
+            return
+        layout = page_info.get('layout') or {}
+        cells = layout.get('cells') if isinstance(layout, dict) else None
+        symbols = layout.get('symbols') if isinstance(layout, dict) else None
+        cell0_symbol = ''
+        if isinstance(cells, list) and cells and isinstance(cells[0], dict):
+            cell0_symbol = str(cells[0].get('symbol') or '')
+        if not cell0_symbol and isinstance(symbols, list) and symbols:
+            cell0_symbol = str(symbols[0] or '')
+        if not cell0_symbol:
+            cell0_symbol = str(tab or '')
+        feed = (pick_feed(self.feeds, cell0_symbol)
+                or page_info.get('feed') or self.current_feed())
+        if feed is None:
+            return
+        cycle = int(page_info.get('cycle') or 60)
+        length = self.tab_length(page_info)
+        version_getter = getattr(feed, 'symbol_version', None)
+        feed_version = (version_getter(cell0_symbol)
+                        if callable(version_getter)
+                        else getattr(feed, 'update_version', None))
+        prev_bars = int(page_info.get('_kline_bars_len') or 0)
+        now_mono = time.monotonic()
+        checked_at = float(page_info.get('_kline_checked_at') or 0.0)
+        if (feed_version is not None
+                and page_info.get('_kline_feed_ver') == feed_version
+                and prev_bars > 0
+                and not page_info.get('_cycle_wait')
+                and now_mono - checked_at < 2.0):
+            return
+        page_info['_kline_checked_at'] = now_mono
+        cache_key = (id(feed), str(cell0_symbol), int(cycle))
+        frame = None
+        if isinstance(frame_cache, dict):
+            frame = frame_cache.get(cache_key)
+        if frame is None:
+            try:
+                frame = self._window_klines(
+                    feed, cell0_symbol, cycle, length,
+                    owner=f'{page}#0', window='latest',
+                    ttl=(0 if (page_info.get('_cycle_wait')
+                               or feed_version != page_info.get(
+                                   '_kline_feed_ver')) else None))
+            except Exception:                                    # noqa: BLE001
+                frame = None
+            if frame is not None and isinstance(frame_cache, dict):
+                frame_cache[cache_key] = frame
+        if frame is not None and len(frame) > int(length):
+            frame = frame.tail(int(length)).reset_index(drop=True)
+        count, first_time, _last = _kline_signature(frame)
+        page_info['_kline_feed_ver'] = feed_version
+        if not count:
+            return
+        if (_frame_looks_incomplete(frame, count)
+                and self._frame_incomplete_hold(page_info, 0, frame)):
+            return
+        wait = page_info.get('_cycle_wait')
+        if isinstance(wait, dict) and int(wait.get('cell') or 0) == 0:
+            self._watch_cycle_warmup(tab, page_info, 0, page=page)
+        before_len = int(page_info.get('_kline_bars_len') or 0)
+        before_first = int(page_info.get('_kline_first_time') or 0)
+        full = bool(before_len == 0 or count != before_len
+                    or int(first_time) != before_first)
+        bars = _protocol.bars_from_frame(frame, 0 if full else 2)
+        if full and len(bars) > int(length):
+            bars = bars[-int(length):]
+        if not bars:
+            return
+        last_bar = bars[-1] or {}
+        last_time = int(last_bar.get('time') or 0)
+        try:
+            last_close = float(last_bar.get('close') or 0.0)
+            last_high = float(last_bar.get('high') or 0.0)
+            last_low = float(last_bar.get('low') or 0.0)
+        except (TypeError, ValueError):
+            last_close = last_high = last_low = 0.0
+        changed = bool(
+            full
+            or last_time != page_info.get('_kline_time')
+            or last_close != page_info.get('_kline_close')
+            or last_high != page_info.get('_kline_high')
+            or last_low != page_info.get('_kline_low')
+            or time.monotonic() - float(page_info.get('_kline_at') or 0) >= 1.0
+        )
+        if not changed:
+            return
+        prev_time = int(page_info.get('_kline_time') or 0)
+        if last_time > prev_time > 0:
+            # ★ 第 65 轮：页级收盘标记（供告警门控 / 收盘事件使用）✓
+            page_info['_last_closed_time'] = prev_time
+            page_info['_last_bar_change_from'] = prev_time
+            page_info['_last_closed_at'] = time.time()
+        if full:
+            self._note_kline_state(page_info, bars, len(frame))
+            self._cache_kline_frame(page_info, cell0_symbol, cycle, frame)
+        else:
+            page_info['_kline_time'] = last_time
+            page_info['_kline_close'] = last_close
+            page_info['_kline_high'] = last_high
+            page_info['_kline_low'] = last_low
+            page_info['_kline_at'] = time.monotonic()
+        payload = _protocol.patch_kline(
+            tab, bars if full else bars[-2:], replace=full)
+        payload['cell'] = 0
+        payload['page'] = page
+        payload['cycle'] = int(cycle)
+        self.push(payload)
+        if isinstance(changed_out, list):
+            # ★ 第 65 轮：早停分支（规范页版本 / 廉价指纹未变）也要给本页补跑
+            #   策略 + 只读叠加 → 带出上下文，由调用方只刷新这一页 ✓
+            changed_out.append({
+                'page': page, 'info': page_info, 'frame': frame,
+                'bars': bars, 'cycle': int(cycle),
+                'symbol': cell0_symbol, 'tab': tab,
+                'full': bool(full),
+            })
+        if page_info.get('indicators') and changed_out is None:
+            # 早停分支（changed_out 非 None）交给 sidecar：先跑策略 defer，
+            # 再刷新指标合并成一条补丁（第 66 轮）✓
+            try:
+                self._refresh_indicators(
+                    tab, page_info, bars, frame, _page=page,
+                    frame_cycle=cycle)
+            except Exception as error:                           # noqa: BLE001
+                self.push_log(
+                    f'多页 {page} 第 1 格指标刷新失败：{error!r}', 'warning')
+
+    def _hold_pending_strategy_pages(self, symbol: str, info: dict) -> None:
+        """第 74 轮：早停拍里把非规范页的暂存策略补丁一并 hold ✓
+
+        规范页在 `_refresh_tabs` 早停分支已直接置 `_ind_defer_hold`；同合约
+        追加页（`chart:X~2`）的异步策略结果下一拍落入 `_pending_strategy_payload`
+        后，若本拍没有触发该页 sidecar，`_flush_deferred_indicator_pushes`
+        会立刻单独推一条策略补丁，下一次指标刷新又推一条 → 稳态交替两条 ✗。
+        这里只给「有指标且有 pending」的非规范页置 hold，等本页 sidecar 的
+        `_refresh_indicators` 合并。
+        """
+        canonical = f'chart:{symbol}'
+        try:
+            pages = self._pages_of(symbol)
+        except Exception:                                    # noqa: BLE001
+            pages = []
+        for page in pages or []:
+            if page == canonical:
+                continue
+            try:
+                page_info = self._page_info(page, symbol)
+            except Exception:                                # noqa: BLE001
+                continue
+            if (isinstance(page_info, dict)
+                    and isinstance(page_info.get('_pending_strategy_payload'),
+                                   dict)
+                    and page_info.get('indicators')):
+                page_info['_ind_defer_hold'] = True
+
+    def _refresh_page_cell0_sidecars(self, symbol: str, contexts: list) -> None:
+        """第 65 轮：早停分支里只给发生变化的非规范页补跑策略 / 只读叠加 ✓
+
+        `_refresh_tabs()` 在规范页行情版本未变或廉价指纹未变时会直接
+        `continue`，常规路径里的 `_update_strategy_pages()` /
+        `_update_realtime_overlays()` 都不会执行。若第 2 页 cell0 是独立
+        合约 / 周期，它的 K 线 / 指标由 `_refresh_page_cell0()` 刷新了，但
+        策略线、只读叠加仍会停在旧快照。这里只处理本页，不碰规范页 ✓
+        """
+        for ctx in contexts or []:
+            if not isinstance(ctx, dict):
+                continue
+            page = str(ctx.get('page') or '')
+            page_info = ctx.get('info')
+            frame = ctx.get('frame')
+            if (not page or not isinstance(page_info, dict)
+                    or frame is None or len(frame) == 0):
+                continue
+            page_main = str(ctx.get('symbol') or symbol or '')
+            cycle = int(ctx.get('cycle') or page_info.get('cycle') or 60)
+            if page_info.get('strategy_runner') is not None:
+                try:
+                    # ★ 第 66 轮：先策略 defer，再刷新指标 → `_refresh_indicators`
+                    #   能看到 `_pending_strategy_payload`，与指标尾部增量合并，
+                    #   避免早停分支多出一条独立策略补丁 ✓
+                    self._update_strategy_items(
+                        symbol, page_info, frame, main_symbol=page_main,
+                        defer_push=True, page=page)
+                except Exception as error:                        # noqa: BLE001
+                    try:
+                        self.push_log(
+                            f'多页 {page} 第 1 格策略刷新失败：{error!r}',
+                            'warning')
+                    except Exception:                             # noqa: BLE001
+                        ...
+            try:
+                self._update_realtime_overlays(
+                    symbol, page_info, frame, main_symbol=page_main,
+                    only_page=page)
+            except Exception as error:                            # noqa: BLE001
+                try:
+                    self.push_log(
+                        f'多页 {page} 第 1 格只读叠加刷新失败：{error!r}',
+                        'warning')
+                except Exception:                                 # noqa: BLE001
+                    ...
+            if page_info.get('indicators'):
+                # ★ 第 74 轮：本页 sidecar 进入指标刷新前先解除 hold；若本拍
+                #   因同根同价 / 节流没合并掉暂存策略，再重新 hold，避免在
+                #   `_flush_deferred_indicator_pushes` 单独推策略补丁 ✓
+                page_info['_ind_defer_hold'] = False
+                try:
+                    bars = ctx.get('bars') or []
+                    self._refresh_indicators(
+                        symbol, page_info, bars, frame, _page=page,
+                        frame_cycle=cycle)
+                except Exception as error:                        # noqa: BLE001
+                    try:
+                        self.push_log(
+                            f'多页 {page} 第 1 格指标刷新失败：{error!r}',
+                            'warning')
+                    except Exception:                             # noqa: BLE001
+                        ...
+                finally:
+                    if isinstance(page_info.get('_pending_strategy_payload'),
+                                  dict) and page_info.get('indicators'):
+                        page_info['_ind_defer_hold'] = True
+
+    def _push_cell_bars_pages(self, symbol: str, info: dict,
+                              frame_cache: dict | None = None,
+                              changed_out: list | None = None) -> None:
+        """第 55 轮：同合约多页的多格 K 线 / 指标按页刷新 ✓
+
+        以前 `_refresh_tabs` 只对规范页 `info` 调 `_push_cell_bars`，第 2 页
+        （`chart:X~2`）的多格布局（cell 1..N）在后台永远收不到 K 线 / 指标
+        补丁，只有切页/重放时的整份快照。这里按 `_pages_of(symbol)` 逐页扇出，
+        每页用各自页级 `_cell_*` 缓存与 `page` 标签，互不污染 ✓
+        """
+        pages = self._pages_of(symbol) or [f'chart:{symbol}']
+        canonical = f'chart:{symbol}'
+        for page in pages:
+            page_info = (info if page == canonical
+                         else self._page_info(page, symbol))
+            if not isinstance(page_info, dict):
+                continue
+            if page != canonical:
+                # 第 56 轮：非规范页也有自己的 `_cycle_wait`（切格周期时写入）；
+                # 这里每拍跑一次超时看门狗 → 超时退回并只通知本页 ✓
+                self._watch_cycle_warmup(symbol, page_info, None, page=page)
+                # ★ 第 63 轮：第 2 页第 1 格（cell0）也要页级刷新（含单格页）；
+                #   以前单格页直接 continue → 第 2 页 K 线 / 指标永远停在快照 ✗
+                try:
+                    self._refresh_page_cell0(
+                        symbol, page_info, page, frame_cache, changed_out)
+                except Exception as error:                    # noqa: BLE001
+                    try:
+                        self.push_log(
+                            f'多页 {page} 第 1 格刷新失败：{error!r}',
+                            'warning')
+                    except Exception:                         # noqa: BLE001
+                        ...
+                layout = page_info.get('layout') or {}
+                symbols = layout.get('symbols') if isinstance(
+                    layout, dict) else None
+                if not isinstance(symbols, list) or len(symbols) <= 1:
+                    continue
+            try:
+                self._push_cell_bars(symbol, page_info, frame_cache,
+                                     page=page)
+            except Exception as error:                        # noqa: BLE001
+                try:
+                    self.push_log(
+                        f'多格页 {page} 刷新失败：{error!r}', 'warning')
+                except Exception:                             # noqa: BLE001
+                    ...
+
+
+    def _update_strategy_pages(self, symbol: str, info: dict, frame,
+                               frame_cache=None, main_symbol: str = '',
+                               defer_push: bool = True) -> None:
+        """第 53 轮：同合约多页（`chart:X` / `chart:X~2`）逐页推进策略 ✓
+
+        以前 `_refresh_tabs` 只对规范页 `tabs[symbol]` 调一次
+        `_update_strategy_items`，第二页的 strategy_runner 永远不 advance →
+        策略线停在打开时的静态缓存。这里按 `_pages_of(symbol)` 每页各推一次，
+        `defer_push=True` 时每页只暂存一条策略补丁，由随后的
+        `_refresh_indicators` 按页合并，保证每页每拍 ≤1 条主补丁 ✓
+        """
+        pages = self._pages_of(symbol) or [f'chart:{symbol}']
+        for page in pages:
+            page_info = (info if page == f'chart:{symbol}'
+                         else self._page_info(page, symbol))
+            if (not isinstance(page_info, dict)
+                    or page_info.get('strategy_runner') is None):
+                continue
+            page_main = str(main_symbol or symbol)
+            page_frame = frame
+            layout = page_info.get('layout') or {}
+            cells = layout.get('cells') if isinstance(layout, dict) else None
+            if isinstance(cells, list) and cells and isinstance(cells[0], dict):
+                cell0 = str(cells[0].get('symbol') or '')
+                if cell0 and cell0 != page_main:
+                    page_main = cell0
+                    page_frame = self._strategy_page_frame(
+                        page_info, cell0, symbol, frame, frame_cache)
+            try:
+                self._update_strategy_items(
+                    symbol, page_info, page_frame,
+                    main_symbol=page_main, defer_push=defer_push, page=page)
+            except Exception as error:                        # noqa: BLE001
+                try:
+                    self.push_log(
+                        f'策略页 {page} 刷新失败：{error!r}', 'warning')
+                except Exception:                             # noqa: BLE001
+                    ...
+
+    def _strategy_page_frame(self, page_info: dict, cell0: str,
+                             symbol: str, fallback_frame, frame_cache=None):
+        """非规范页第 1 格是别的合约时，取该合约 K 线（失败回退主 frame）✓"""
+        if cell0 == symbol:
+            return fallback_frame
+        try:
+            feed = pick_feed(self.feeds, cell0) or page_info.get('feed')
+        except Exception:                                     # noqa: BLE001
+            feed = None
+        if feed is None or getattr(self, 'offline', False):
+            return fallback_frame
+        cycle = int(page_info.get('cycle') or 60)
+        key = (id(feed), str(cell0), cycle)
+        cached = frame_cache.get(key) if isinstance(frame_cache, dict) else None
+        if cached is not None:
+            return cached
+        try:
+            frame = self._window_klines(
+                feed, cell0, cycle, self.tab_length(page_info),
+                owner=f'strategy:{cell0}', window='latest')
+            if isinstance(frame_cache, dict) and frame is not None:
+                frame_cache[key] = frame
+            return frame
+        except Exception:                                     # noqa: BLE001
+            return fallback_frame
 
     def _push_watch_payloads(self, symbol: str, cell0_symbol: str, feed,
                              timed=None, skip_market: bool = False) -> None:
@@ -520,12 +947,27 @@ class ChartCommands:
             # ★ 二级报价推送**焦点合约**（鼠标最后点的那一格），不是格 1 ✗
             focus_symbol = self._book_focus.get(page_id) or cell0_symbol
             focus_feed = (pick_feed(self.feeds, focus_symbol) or feed)
-            book = run('book', lambda: self.book_payload(
-                focus_symbol, focus_feed))
+            # ★ 分笔 `get_tick_serial` 是同步阻塞调用：只有打开买卖盘 👁
+            #   且焦点格命中时才带分笔；否则只推五档 / 买一卖一 ✓
+            watched = (getattr(self, '_book_watch', None) or {}).get(
+                page_id) or {}
+            panel_on = page_id in (
+                getattr(self, '_book_panel_visible', None) or set())
+            want_ticks = bool(panel_on or (focus_symbol and any(
+                str(value) == str(focus_symbol)
+                for value in watched.values())))
+            def build_book():
+                try:
+                    return self.book_payload(
+                        focus_symbol, focus_feed, ticks=want_ticks)
+                except TypeError:
+                    return self.book_payload(focus_symbol, focus_feed)
+
+            book = run('book', build_book)
             book['symbol'] = focus_symbol
             book['page'] = page_id
             run('book_push', lambda: self.push(book))
-        position = run('position', lambda: self.position_payload(
+        position = run('position', lambda: self._cached_position_for_push(
             cell0_symbol, feed))
         position['cell'] = 0           # 多布局：第 1 格 ✓
         if cell0_symbol != symbol:
@@ -619,8 +1061,44 @@ class ChartCommands:
         # self.push_log(f'图表数据长度 → {self.candles_length()} 根', 'info')
 
 
+    #: 打开 / 切换后还没有有效 K 线（占位表）的宽限秒数（TqSdk 首载历史）✓
+    KLINE_EMPTY_GRACE = 15.0
+    #: 行情源已 live（例如刚重连 / 刚切账户）时历史占位表的更宽松宽限 ✓
+    KLINE_EMPTY_GRACE_LIVE = 45.0
+    #: 页面被标记「行情断开」后，行情源 live 时每隔多少秒自动重试一次 ✓
+    MARKET_DISCONNECT_RETRY_GAP = 25.0
+
+    def _maybe_auto_retry_market_disconnected(self, info: dict,
+                                              feed=None) -> bool:
+        """断线暂停中的页面是否继续等待；需要自动重试时清标记并返回 False ✓"""
+        if not isinstance(info, dict) or not info.get('_market_disconnected'):
+            return False
+        if info.get('_load_cancelled'):
+            return True
+        feed_ok = bool(feed is not None
+                       and not getattr(self, 'offline', False)
+                       and not getattr(self, '_login_busy', False))
+        if feed_ok:
+            try:
+                feed_ok = bool(feed.available())
+            except Exception:                                    # noqa: BLE001
+                feed_ok = False
+        age = time.time() - float(info.get('_market_disconnected_at') or 0.0)
+        if not (feed_ok and age >= float(
+                self.MARKET_DISCONNECT_RETRY_GAP)):
+            return True
+        try:
+            self._reset_kline_state(info)
+        except Exception:                                        # noqa: BLE001
+            ...
+        self._reset_disconnected_info(info)
+        info['_market_retry_pending'] = True
+        info['_kline_checked_at'] = 0.0
+        return False
+
     def _mark_market_disconnected(self, symbol: str, info: dict,
-                                  feed=None, reason: str = '行情连接已断开') -> None:
+                                  feed=None, reason: str = '行情连接已断开',
+                                  *, note_feed: bool = True) -> None:
         """行情断开 → 停止这一页自动刷新 / 自动重连，等用户点「重连」✓
 
         对齐 TalyxTerminal：网络断了不要把主线程每拍拖进重试；在图表左上角
@@ -634,6 +1112,7 @@ class ChartCommands:
         info['_market_disconnected'] = True
         info['_market_disconnected_reason'] = text
         info['_market_disconnected_at'] = time.time()
+        info.pop('_market_retry_pending', None)
         info.pop('_cycle_wait', None)
         info.pop('_kline_empty_since', None)
         info.pop('_kline_error_since', None)
@@ -643,7 +1122,7 @@ class ChartCommands:
                     getattr(self, 'feeds', None) or [], symbol)
             except Exception:                                    # noqa: BLE001
                 feed = None
-        if feed is not None:
+        if feed is not None and note_feed:
             try:
                 self._note_feed_health(
                     feed, 'failed', reason=text,
@@ -667,7 +1146,8 @@ class ChartCommands:
         if not isinstance(info, dict):
             return
         for key in ('_market_disconnected', '_market_disconnected_reason',
-                    '_market_disconnected_at', '_kline_empty_since',
+                    '_market_disconnected_at', '_market_retry_pending',
+                    '_kline_empty_since',
                     '_kline_error_since', '_load_cancelled',
                     '_load_cancelled_at'):
             info.pop(key, None)
@@ -1486,6 +1966,15 @@ class ChartCommands:
                 if isinstance(store, dict):
                     store.pop(item, None)
             getattr(self, '_local_overlays', {}).pop(item, None)
+            for record in (getattr(self, '_realtime_overlays', {})
+                           .pop(item, None) or []):
+                runner = (record or {}).get('runner')
+                if runner is not None and callable(
+                        getattr(runner, 'dispose', None)):
+                    try:
+                        runner.dispose()
+                    except Exception:                        # noqa: BLE001
+                        ...
             try:
                 self.feed_windows().release_owner_prefix(str(item))
             except Exception:                                    # noqa: BLE001
@@ -1720,6 +2209,12 @@ class ChartCommands:
         except Exception as error:                           # noqa: BLE001
             self.push_log(
                 f'切换周期后重算指标失败：{error!r}', 'warning')
+        # ★ 重采样后只读叠加按新 frame 自动重算（不跑 next）✓
+        if page and (getattr(self, '_local_overlays', None) or {}).get(page):
+            try:
+                self._refresh_local_overlays(page)
+            except Exception as error:                       # noqa: BLE001
+                self.push_log(f'只读叠加刷新失败：{error!r}', 'warning')
         self.push_log(
             f'本地图表：{name} 周期 {base_label} → {target_label}'
             f'（{len(bars)} 根）', 'info')
@@ -1742,11 +2237,29 @@ class ChartCommands:
             # ★ 本地图表：按需重采样到更大周期（失败保持原周期 ✓）
             return self._local_set_cycle(payload, cycle)
         tab = self._resolve_tab_symbol(symbol) or symbol
-        info = dict(self.tabs.get(tab) or {})
         try:
             cell = max(0, int(payload.get('cell') or 0))
         except (TypeError, ValueError):
             cell = 0
+        # ★ 第 56 轮：同合约第 2 页（`chart:X~2`）的**格 2..N** 换周期要落到
+        #   本页 layout / `_cycle_wait`，不能复制规范页 dict 再写回 tabs
+        #   （以前会静默改成规范页周期，第 2 页的格周期完全不动 ✗）。
+        #   ⚠ 格 1（cell=0）仍是页面主周期 / 行情广播链路（`_refresh_tabs`
+        #     只按规范页 cell0 取数喂所有页），所以 cell=0 保持旧的规范页路径，
+        #     避免第 2 页格 1 改周期后下一拍又被规范页 K 线覆盖（后续再做页级
+        #     cell0 刷新时再全量开放）。
+        page = str(payload.get('page') or '')
+        page_key = f'chart:{tab}'
+        if cell > 0 and page.startswith('chart:'):
+            owner = self._page_symbol(page)
+            if owner and owner in self.tabs:
+                tab = owner
+                page_key = page
+        canonical_page = f'chart:{tab}'
+        if page_key == canonical_page:
+            info = dict(self.tabs.get(tab) or {})
+        else:
+            info = self._page_info(page_key, tab)
         # ★ 周期是否支持要按行情源判断（天勤日线以内支持任意整数秒）→
         #   在解析出 target_feed 之后再校验；见下方 ✓
         # ★ 图表上有策略时**不能换周期**（用户 2026-11-22）：
@@ -1767,7 +2280,8 @@ class ChartCommands:
             self.push(_protocol.patch_toast(message, 'warning'))
             self.push_log(message, 'warning')
             self._cycle_error = message
-            self._push_cycle_revert(tab, info, cell)
+            self._push_cycle_revert(
+                tab, info, cell, page=page_key if cell > 0 else '')
             return False
         feed = (info.get('feed') or pick_feed(self.feeds, tab)
                 or self.current_feed())
@@ -1816,7 +2330,8 @@ class ChartCommands:
             self.push_log(message, 'warning')
             self.push(_protocol.patch_toast(message, 'warning',
                                             placement='top'))
-            self._push_cycle_revert(tab, info, cell)
+            self._push_cycle_revert(
+                tab, info, cell, page=page_key if cell > 0 else '')
             return False
         if target_feed is None:
             frame = None
@@ -1843,7 +2358,8 @@ class ChartCommands:
             self.push_log(message, 'warning')
             self.push(_protocol.patch_toast(message, 'warning',
                                             placement='top'))
-            self._push_cycle_revert(tab, info, cell)
+            self._push_cycle_revert(
+                tab, info, cell, page=page_key if cell > 0 else '')
             return False
         # ★ 用户 2026-11-26：「有指标时切换周期又不行了」
         #   真凶**不是指标**：天勤**第一次订阅某个周期**时，
@@ -1891,14 +2407,14 @@ class ChartCommands:
             if not isinstance(pending, dict) \
                     or int(pending.get('cell') or 0) == cell:
                 info.pop('_cycle_wait', None)
-        self.tabs[tab] = info
+        self._save_page_info(tab, info)
         if cell == 0:
             self._reset_kline_state(info)
             if bars:
                 info['_cycle_good'] = int(cycle)
                 self._note_kline_state(
                     info, bars, len(frame) if frame is not None else 0)
-                self.tabs[tab] = info
+                self._save_page_info(tab, info)
                 payload = _protocol.patch_kline(tab, bars, True)
                 # ★ 格 1 装的是**另一个合约**（策略自动布局）→ 必须带
                 #   `cell` + `page`，否则前端按合约找不到格位（`cellIndexOf`
@@ -1906,7 +2422,10 @@ class ChartCommands:
                 #   "有概率切不过去"✗（和 `_refresh_tabs` 同一口径 ✓）
                 if target != tab:
                     payload['cell'] = 0
-                    payload['page'] = f'chart:{tab}'
+                    payload.update(page=f'chart:{tab}')
+                elif page_key != f'chart:{tab}':
+                    payload['cell'] = 0
+                    payload['page'] = page_key
                 self.push(payload)
                 # ★ 切周期成功 → **单独**推一个 `cycle` 确认（前端靠它取消
                 #   “切失败就退回”的兜底计时器）。**不能**挂在每一拍的 kline 上：
@@ -1917,8 +2436,11 @@ class ChartCommands:
             elif no_feed:
                 # 离线 desk / 单测：没有行情源 → 照旧推（空）kline 把周期同步过去 ✓
                 self._note_kline_state(info, [], 0)
-                self.tabs[tab] = info
-                self.push(_protocol.patch_kline(tab, [], True))
+                self._save_page_info(tab, info)
+                empty = _protocol.patch_kline(tab, [], True)
+                if page_key != f'chart:{tab}':
+                    empty['page'] = page_key
+                self.push(empty)
             elif warmup:
                 message = (f'正在取 {self.cycle_label(cycle)} 的 K 线'
                            '（该周期首次切换要先下载历史，图稍后自动刷新）')
@@ -1945,7 +2467,7 @@ class ChartCommands:
             if not isinstance(ind_dirty, dict):
                 ind_dirty = info['_cell_ind_dirty'] = {}
             ind_dirty[cell] = True
-            self.tabs[tab] = info
+            self._save_page_info(tab, info)
             if bars or no_feed:
                 # ★ 带上 `cycle`：前端靠它把「工具栏周期」同步成这一格的周期
                 #   （以前只有 kline，前端不知道第 2 格是多少分钟 ✗ 用户 2026-11-08）
@@ -1954,7 +2476,7 @@ class ChartCommands:
                 #   （与 `_push_cell_bars` 同一口径 ✓）
                 self.push(dict(_protocol.patch_kline(tab, bars, True),
                                cell=cell, cycle=cycle,
-                               page=f'chart:{tab}'))
+                               page=page_key))
             elif warmup:
                 # 先不推（空 kline 会把这一格清空 ✗）→ 下一拍拿到数据再推 ✓
                 self.push_log(f'正在取第 {cell + 1} 格 '
@@ -1968,10 +2490,10 @@ class ChartCommands:
             if cell == 0:
                 for key in ('_ind_bar', '_ind_at', '_ind_cache'):
                     info.pop(key, None)
-                self.tabs[tab] = info
+                self._save_page_info(tab, info)
                 if bars and info.get('indicators'):
                     self.push(self.indicator_payload(
-                        tab, frame=frame, page=f'chart:{tab}',
+                        tab, frame=frame, page=page_key,
                         frame_cycle=int(cycle)))
             else:
                 cells_now = (info.get('layout') or {}).get('cells') or []
@@ -1982,7 +2504,8 @@ class ChartCommands:
                     # ★ 用**同一份新周期 frame** 重算指标（不能让指标回退
                     #   旧周期 / 默认 1 分钟，否则切 2→5 后 MACD 比 K 线密 ✗）
                     payload = self._cell_indicator_payload(
-                        tab, info, cell, target, items, frame=frame)
+                        tab, info, cell, target, items, frame=frame,
+                        page=page_key)
                     payload['cycle'] = int(cycle)
                     if not payload.get('dataMissing'):
                         self.push(payload)
@@ -3174,7 +3697,8 @@ class ChartCommands:
                 'hint': f'已切到 {label}（周期单位是秒，5 分钟 = 300 ✓）'}
 
     def _push_cell_bars(self, symbol: str, info: dict,
-                        frame_cache: dict | None = None) -> None:
+                        frame_cache: dict | None = None,
+                        page: str = '') -> None:
         """多格：给第 2..N 格推各自的 K 线 + **持仓线 / 挂单线** ✓
 
         以前只推 K 线 → 多布局里只有第 1 格有持仓线 / 挂单线（用户实测 ✗）。
@@ -3183,7 +3707,11 @@ class ChartCommands:
 
         ``frame_cache``：同一拍内多格共享 frame（9 格同合约时不重复取数 /
         转换；key = `(id(feed), symbol, cycle)`）✓
+
+        ``page``：第 55 轮，页签 id（`chart:X` / `chart:X~2`）；每页补齐补丁的
+        `page` 标签，避免第 2 页多格数据被前端当成规范页广播 / 丢弃 ✓
         """
+        page_key = str(page or f'chart:{symbol}')
         layout_all = info.get('layout') or {}
         symbols = layout_all.get('symbols') or []
         cycle = int(info.get('cycle') or 60)
@@ -3219,7 +3747,11 @@ class ChartCommands:
         # ★ 两阶段：先把格 2..N 的 K 线全部推出去（不等 worker），
         #   再批量预取指标并补推指标补丁 → 首屏蜡烛更早出现、主线程少卡 ✓
         jobs: list[dict] = []
+        add_busy = info.get('_ind_add_busy')
+        add_busy = add_busy if isinstance(add_busy, dict) else {}
         for index, cell_symbol in enumerate(symbols[1:], start=1):
+            if add_busy.get(index):
+                continue
             cell_cycle = (cycles[index] if index < len(cycles)
                           and cycles[index] else cycle)
             feed = pick_feed(self.feeds, cell_symbol) or self.current_feed()
@@ -3238,9 +3770,10 @@ class ChartCommands:
                     and cell_versions.get(index) == ver_sig
                     and (index in state or index in cell_cheap)
                     and now - checked_at < 2.0
-                    and not wait_this_cell):
+                    and not wait_this_cell
+                    and not ind_dirty.get(index)):
                 self._push_cell_trade(symbol, index, cell_symbol, feed,
-                                      push_trade)
+                                      push_trade, page=page_key)
                 continue
             cell_checked[index] = now
             cache_key = (id(feed), str(cell_symbol), int(cell_cycle))
@@ -3282,11 +3815,11 @@ class ChartCommands:
                 if cheap is not None:
                     cheap_cache[cheap_key] = cheap
             if (cheap is not None and cell_cheap.get(index) == cheap
-                    and not wait_this_cell):
+                    and not wait_this_cell and not ind_dirty.get(index)):
                 if ver_sig is not None:
                     cell_versions[index] = ver_sig
                 self._push_cell_trade(symbol, index, cell_symbol, feed,
-                                      push_trade)
+                                      push_trade, page=page_key)
                 continue
             sig_key = id(frame)
             if sig_key not in sig_cache:
@@ -3321,7 +3854,7 @@ class ChartCommands:
                         cheap = None
             if count and not using_fallback:
                 # ★ 第 2..N 格的新周期数据到了 → 结束“等数据”状态 ✓
-                self._watch_cycle_warmup(symbol, info, index)
+                self._watch_cycle_warmup(symbol, info, index, page=page_key)
             if frame is not None and not count:
                 continue                    # 占位表（刚订阅 / 开盘前）→ 不推不转 ✓
             # ★ 占位表只有尾部 2 根有效 K 线（其余 NaN）→ 先等历史下完再推，
@@ -3336,6 +3869,8 @@ class ChartCommands:
                 frame, count, first_time, last_time)
             before = state.get(index)
             changed = before != key
+            if ind_dirty.get(index):
+                changed = True          # 后台指标结果回来了 → 补推该格指标
             full = False
             if changed:
                 full = (before is None
@@ -3395,7 +3930,7 @@ class ChartCommands:
                 # ★ 共享只读 bars 引用：同款多格的 kline 补丁才能在 WS 层
                 #   按 `cells=[...]` 合并（避免 9 格各塞一份完整 bars ✓）
                 patch['bars'] = patch_bars
-                self.push({**self._page_tag(f'chart:{symbol}'), **patch,
+                self.push({**self._page_tag(page_key), **patch,
                            'cell': index, 'cycle': cell_cycle})
         prefetch = None
         try:
@@ -3442,8 +3977,11 @@ class ChartCommands:
                         if (ind_key is not None and not using_fallback
                                 and not force_ind
                                 and cell_ind_keys.get(index) == ind_key
-                                and not info.get('strategy')
-                                and not info.get('strategy_groups')
+                                # ★ 第 58 轮：按**这一格**是否有策略线判断，
+                                #   不再用页面级 strategy / strategy_groups 一刀切；
+                                #   第 2 页策略只在 cell0 时 cell1 仍可 tail 增量 ✓
+                                and not self._cell_has_strategy(
+                                    info, index, cell_symbol, symbol)
                                 and not bool((info.get('_cell_pending')
                                               or {}).get(index))
                                 and selected and all(
@@ -3454,7 +3992,8 @@ class ChartCommands:
                             if tail_rows:
                                 tail_patch = self._cell_indicator_tail(
                                     symbol, info, index, cell_symbol, selected,
-                                    frame, cell_cycle, tail_rows, tail_cache)
+                                    frame, cell_cycle, tail_rows, tail_cache,
+                                    page=page_key)
                         if tail_patch is not None:
                             if not using_fallback:
                                 ind_dirty.pop(index, None)
@@ -3472,7 +4011,7 @@ class ChartCommands:
                             else:
                                 cell_payload = self._cell_indicator_payload(
                                     symbol, info, index, cell_symbol, selected,
-                                    frame=frame, thrift=True)
+                                    frame=frame, thrift=True, page=page_key)
                                 if (ind_key is not None
                                         and not cell_payload.get('pending')
                                         and not str(cell_payload.get('strategy')
@@ -3500,7 +4039,7 @@ class ChartCommands:
                         and not using_fallback):
                     cell_versions[index] = ver_sig
                 self._push_cell_trade(symbol, index, cell_symbol,
-                                      job['feed'], push_trade)
+                                      job['feed'], push_trade, page=page_key)
         finally:
             self._builtin_prefetch = None
         if expected_indices <= pushed_indices:
@@ -3521,18 +4060,30 @@ class ChartCommands:
                 info.pop('_cell_prefetch_memo', None)
 
 
-    def _replay_indicator_items(self, symbol: str, frame) -> list:
+    def _replay_indicator_items(self, symbol: str, frame, info=None,
+                                page: str = '', cycle=None) -> list:
         """回放用的指标线（**全部同步算好** ✓）
 
         顺序：策略的线 → 内置 → 个人 → 完整库。完整库平时走后台线程，
         它的补丁带不回放需要的「整段」数据，所以这里直接同步算一次 ✓
+
+        ★ 第 71 轮：同合约多页回放按**该页** info（策略线 / 指标 / 周期）
+        计算，cell0 用实际格合约 `symbol`；以前只读规范页 → 第 2 页回放出
+        规范页策略线、第 3 页单格回放拿页签主合约算指标 ✗
         """
         from . import indicator_catalog as _cat
         from . import indicators as _ind
         from .app import _attach_indicator_params
 
-        info = self.tabs.get(symbol) or {}
+        info = info if isinstance(info, dict) else (self.tabs.get(symbol) or {})
+        calc_cycle = int(cycle or info.get('cycle') or 60)
+        owner = str(page or f'chart:{symbol}')
         items: list = list(info.get('strategy_items') or [])
+        try:
+            for record in self._realtime_overlay_records(symbol, owner):
+                items.extend(self._overlay_lines_for(record, symbol, symbol))
+        except Exception:                                    # noqa: BLE001
+            ...
         selected = info.get('indicators') or []
         if frame is None or len(frame) == 0:
             return items
@@ -3550,20 +4101,20 @@ class ChartCommands:
             payload = self._compute_builtin(
                 symbol, frame, builtin, limit=limit,
                 frame_key=replay_frame_key,
-                owner=f'chart:{symbol}',
-                cycle=int(info.get('cycle') or 60))
+                owner=owner,
+                cycle=calc_cycle)
             items.extend(payload.get('items') or [])
         except Exception as error:                               # noqa: BLE001
             print(f'[desk] 回放内置指标失败: {error!r}')
         items.extend(self._compute_personal(
             frame, personal, frame_key=replay_frame_key,
-            symbol=symbol, cycle=int(info.get('cycle') or 60)))
+            symbol=symbol, cycle=calc_cycle))
         if custom:
             try:
                 extra = self._catalog_compute_shared(
                     frame, custom, symbol=symbol,
-                    cycle=int(info.get('cycle') or 60),
-                    owner=f'chart:{symbol}', limit=limit)
+                    cycle=calc_cycle,
+                    owner=owner, limit=limit)
                 holder = {'items': extra}
                 _attach_indicator_params(holder, custom)
                 items.extend(holder['items'])
@@ -3651,11 +4202,11 @@ class ChartCommands:
             except (TypeError, ValueError):
                 return default
 
-        # ★ 默认：首屏 3,000 根，历史可向左分段加载到 6,000 根 ✓
-        #   （实测 3000/6000 在单图 / 多图下兼顾启动速度与历史长度；
+        # ★ 默认：首屏 1,000 根，历史可向左分段加载到 2,000 根 ✓
+        #   （数据长度对内存 / 加载速度始终有影响，默认设短一点；
         #     用户仍可在「设置 → 图表配置」改到最高 30,000 根 ✓）
-        history = _num('chart_history', 6000)
-        data_length = _num('chart_data_length', 3000)
+        history = _num('chart_history', 2000)
+        data_length = _num('chart_data_length', 1000)
         return history, min(data_length, history)
 
 
@@ -3756,6 +4307,23 @@ class ChartCommands:
                     names.append(str(cell.get('symbol')))
             if text in names:
                 return str(tab)
+        # ★ 第 57 轮：第 2 页（`_page_infos`）的布局里也可能有独有格合约
+        #   （例如第 2 页 cell1 = 另一合约 + 恢复指标 / 删指标）→ 也要能归到
+        #   规范页 tab，否则 `tabs.setdefault(格子合约)` 会建出幽灵 tab ✗
+        pages = getattr(self, '_page_infos', None) or {}
+        for page, info in list(pages.items()):
+            if not isinstance(info, dict):
+                continue
+            layout = dict(info.get('layout') or {})
+            names = [str(item or '') for item in
+                     (layout.get('symbols') or [])]
+            for cell in (layout.get('cells') or []):
+                if isinstance(cell, dict) and cell.get('symbol'):
+                    names.append(str(cell.get('symbol')))
+            if text in names:
+                owner = self._page_symbol(str(page))
+                if owner and owner in self.tabs:
+                    return owner
         return text
 
     def _page_of_symbol(self, symbol: str) -> str:

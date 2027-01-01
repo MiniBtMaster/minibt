@@ -43,6 +43,25 @@ def test_schema_stamp_covers_structure(tmp_path, monkeypatch):
     assert items and items[0]['key'] != 'stale'
 
 
+def test_cache_survives_patch_version_bump(tmp_path, monkeypatch):
+    """只升级 patch 版本号（源码指纹不变）→ 旧目录缓存仍可用 ✓"""
+    from minibt.desk import indicator_catalog as cat
+
+    monkeypatch.setattr(cat, 'CACHE_FILE', str(tmp_path / 'ind.json'))
+    items = cat.catalog(refresh=True)
+    path = tmp_path / 'ind.json'
+    data = json.loads(path.read_text(encoding='utf-8'))
+    _old, suffix = data['version'].split('|', 1)
+    data['version'] = '0.0.1|' + suffix
+    path.write_text(json.dumps(data), encoding='utf-8')
+    assert cat._read_cache(cat.schema_stamp()), '版本号变了但指纹一致应复用缓存'
+    # schema / 源码指纹变了仍必须失效 ✓
+    data['version'] = '0.0.1|' + suffix.replace(
+        suffix.split('|')[1], 'changed123456', 1)
+    path.write_text(json.dumps(data), encoding='utf-8')
+    assert cat._read_cache(cat.schema_stamp()) is None
+
+
 def test_cache_roundtrip_uses_schema_stamp(tmp_path, monkeypatch):
     from minibt.desk import indicator_catalog as cat
 

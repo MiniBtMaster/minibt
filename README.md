@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/logo.png" width="120" alt="minibt desk logo">
+  <img src="https://minibt-img.oss-cn-shenzhen.aliyuncs.com/logo.png" width="180" alt="minibt desk logo">
 </p>
 
 <h1 align="center">minibt desk</h1>
@@ -29,9 +29,9 @@
 
 Market data, charts, backtesting, Strategy Lab, and an auditable AI Agent in one desktop app. Your data, strategies, layouts, and logs stay on your machine; your accounts and keys stay in your hands. Free and open source — even offline, you can open the full local workspace.
 
-<p align="center"><img src="docs/assets/desk-home.png" alt="minibt desk offline workspace"></p>
+<p align="center"><img src="https://minibt-img.oss-cn-shenzhen.aliyuncs.com/desk-slideshow.gif" alt="minibt desk offline workspace"></p>
 
-> Screenshot: `minibt desk --offline` (v1.4.1, Windows, bundled `l2609_60` sample data).
+> Screenshot: `minibt desk --offline` (v1.4.2, Windows, bundled `l2609_60` sample data).
 > Bundled CSVs (`sample_btc_daily`, `sample_eth_daily`, `sample_spy_daily`, and the futures samples) are **synthetic demo data**, not live market data.
 
 ## Open by design
@@ -44,7 +44,7 @@ minibt desk is not one big closed app; it is a local-first platform plus clearly
 - **One strategy codebase from research to trading.** Indicators, backtests, replay, paper trading, and (where supported) live trading share Python strategies; backtest results export a reproducibility manifest and a shareable report.
 - **No magic — everything is inspectable.** Where data comes from, whether it is delayed, how many gaps it has, whether feeds are healthy, and what the AI changed are all surfaced in the UI with sources and status.
 
-<p align="center"><img src="docs/assets/desk-slideshow.gif" alt="minibt desk feature slideshow"></p>
+<p align="center"><img src="https://minibt-img.oss-cn-shenzhen.aliyuncs.com/desk-home.png" alt="minibt desk feature slideshow"></p>
 
 ## Core modules
 
@@ -55,8 +55,8 @@ minibt desk is not one big closed app; it is a local-first platform plus clearly
 - Market-data health state machine: status panel, failure backoff, stop loading / reconnect, disconnect pause notice and catch-up after recovery; data quality (synthetic / local / real-time / delayed / historical), gap and stale-last-bar notices
 - Local data: CSV, Parquet, TDX local data, market recording; imported files can be used with indicators, strategies, and backtests
 
-<p align="center"><img src="docs/assets/desk-quote1.png" alt="minibt desk quote list"></p>
-<p align="center"><img src="docs/assets/desk-quote2.png" alt="minibt desk market heatmap"></p>
+<p align="center"><img src="https://minibt-img.oss-cn-shenzhen.aliyuncs.com/desk-quote1.png" alt="minibt desk quote list"></p>
+<p align="center"><img src="https://minibt-img.oss-cn-shenzhen.aliyuncs.com/desk-quote2.png" alt="minibt desk market heatmap"></p>
 
 **Charting: TradingView-style native Python charts.**
 - Multi-chart layouts: presets for one, two, three, four, six, and nine charts; each cell has its own symbol / interval / indicators; layouts can be saved, imported, and exported
@@ -65,7 +65,7 @@ minibt desk is not one big closed app; it is a local-first platform plus clearly
 - Drawings and alerts: trend line, horizontal line, channel, Fibonacci, pattern, arrow, and text tools plus toolbox; alerts on price / indicator line / indicator signal / drawing conditions, with multi-condition combinations, cooldown de-duplication, and sound / desktop / Ops notifications
 - Chart details: Level 2 quotes, DOM, volume profile, compare symbols, timezone switching, session-gap compression, bar-by-bar replay, multi-timeframe strategy auto-split; the right sidebar integrates watchlists, alerts, object tree, data quality, and PI sessions
 
-<p align="center"><img src="docs/assets/desk-chart.png" alt="minibt desk chart page"></p>
+<p align="center"><img src="https://minibt-img.oss-cn-shenzhen.aliyuncs.com/desk-chart.png" alt="minibt desk chart page"></p>
 
 **Quant research & backtesting: from idea to reproducible results.**
 - Concise strategy API: a complete strategy in ~20 lines; `Bt().run()` uses the native pylightcharts window by default and also supports Bokeh and browser modes
@@ -75,7 +75,7 @@ minibt desk is not one big closed app; it is a local-first platform plus clearly
 - Strategy editor: LSP (completion / hover / go-to / diagnostics), breakpoint debugging, hot reload, draft recovery, history snapshots, templates and snippets, split view, and read-only overlay
 - Result outputs: reproducible manifest (`minibt repro show / verify`), self-contained HTML shareable report, CSV / JSON export
 
-<p align="center"><img src="docs/assets/desk-lap.png" alt="minibt desk Strategy Lab"></p>
+<p align="center"><img src="https://minibt-img.oss-cn-shenzhen.aliyuncs.com/desk-lap.png" alt="minibt desk Strategy Lab"></p>
 
 **AI Agent: the PI assistant, MCP, and CLI share auditable tools.**
 - In-app PI assistant: standalone PI workspace, chart right-rail PI session page, floating button; tool cards show which desk commands the Agent called, with multi-session support, branch / regenerate, context compaction, and cost / usage display
@@ -83,7 +83,7 @@ minibt desk is not one big closed app; it is a local-first platform plus clearly
 - Permissions and audit: dangerous-tool confirmation cards, second confirmation for live orders, risk audit fields, and audit log `~/.minibt/ai/audit.jsonl`; model and API key config stay on your machine
 - Model configuration: connect the model provider of your choice in PI; the Agent reads current chart / backtest context through explicit tools rather than hidden actions
 
-<p align="center"><img src="docs/assets/desk-pi.png" alt="minibt desk PI assistant"></p>
+<p align="center"><img src="https://minibt-img.oss-cn-shenzhen.aliyuncs.com/desk-pi.png" alt="minibt desk PI assistant"></p>
 
 **Trading, accounts & data feeds: paper by default, explicit confirmation for live.**
 - Accounts and trading: account overview cards, positions / orders / fills / open orders, place / close / cancel / reverse / cancel-all, paper accounts, and multi-account switching (isolated per page / chart cell)
@@ -91,7 +91,7 @@ minibt desk is not one big closed app; it is a local-first platform plus clearly
 - Replay and simulation: bar-by-bar replay, local simulated matching and ledger, multi-process strategy live runner and stop
 - Security boundaries: local-first, bound to `127.0.0.1` by default; API tokens, MCP tool scopes, and live-order confirmation are configurable; account credentials and third-party market data are not bundled in the installer
 
-<p align="center"><img src="docs/assets/desk-chart-pi.png" alt="minibt desk chart with PI assistant"></p>
+<p align="center"><img src="https://minibt-img.oss-cn-shenzhen.aliyuncs.com/desk-chart-pi.png" alt="minibt desk chart with PI assistant"></p>
 
 **Developers & extensions: turn data, indicators, and strategies into reusable plugins.**
 - Plugin system: `PluginManifest`, `PluginRegistry`, and the desktop plugin manager; supports adapters, strategies, indicators, and more; built-in and third-party plugins share one index export / validation / certification flow

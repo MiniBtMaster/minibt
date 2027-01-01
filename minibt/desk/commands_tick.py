@@ -2,6 +2,7 @@
 """行情刷新 / tick / 盘口队列命令（P2-1 从 app.py 拆出的内部域 mixin）。"""
 from __future__ import annotations
 
+import json
 import os
 import threading
 
@@ -72,7 +73,8 @@ class TickCommands:
         try:
             # ★ 每一步都计时：卡顿时日志会写「[性能] 哪一步 多少秒」✓
             step('下发补丁', self.flush_outbox)
-            step('策略结果', self._drain_strategy_results)
+            step('策略结果', lambda: self._drain_strategy_results(_defer=True))
+            step('内置指标结果', self._drain_builtin_results)
             if not busy:
                 step('登录连接', self._run_connect)
                 step('登录后刷新', self._run_after_connect)
@@ -93,6 +95,9 @@ class TickCommands:
 
             step('加载合约清单', maybe_reload)
             if not busy:
+                # ★ 期货主力合约集合（商品搜索 / 键盘精灵 / 图表 M 标记）✓
+                if hasattr(self, '_refresh_main_symbols_step'):
+                    step('主力标记', self._refresh_main_symbols_step)
                 # ★ P1-5：窗口隐藏 / 最小化 → 跳过报价 / 指标 / overlay 等
                 #   高频刷新；行情泵仍运行，风险 / 账户 / 心跳照常 ✓
                 hidden_ui = self._ui_hidden()
@@ -112,6 +117,9 @@ class TickCommands:
                     step('买卖盘（每格）', self._push_book_watch)
                     step('比较商品重试', self._poll_compare_pending)
                     step('比较商品刷新', self._refresh_compare_watch)
+                step('暂存指标补丁', self._flush_deferred_indicator_pushes)
+                step('只读叠加补丁', self._flush_deferred_overlay_pushes)
+                step('策略格补丁', self._flush_deferred_strategy_cells)
             step('下单回执', self._poll_order_receipts)
             step('账户面板', self._refresh_docks)
             if not busy and self._alerts_tick_ready():
@@ -153,6 +161,12 @@ class TickCommands:
             self.push_log(f'刷新失败（{where}）：{error!r}', 'error')
             self.push(_protocol.patch_toast(
                 f'刷新失败（{where}）: {error!r}', 'error'))
+            try:
+                self._flush_deferred_indicator_pushes()
+                self._flush_deferred_overlay_pushes()
+                self._flush_deferred_strategy_cells()
+            except Exception:                                    # noqa: BLE001
+                ...
 
 
     def _alerts_tick_ready(self) -> bool:
@@ -520,7 +534,30 @@ class TickCommands:
             spark = self._spark.get(str(item.get('symbol') or ''))
             if spark:
                 item['spark'] = spark
-        self.push(_protocol.patch_rows_update(quotes))
+        # ★ 差分推送：只推真正变化的行（200+ 行全推每拍会造成前端整表 diff /
+        #   WS 流量尖峰）；首次 / 字段变化 / spark 变化都会推 ✓
+        pushed = getattr(self, '_visible_quote_sig', None)
+        if not isinstance(pushed, dict):
+            pushed = self._visible_quote_sig = {}
+        changed_quotes = []
+        for item in quotes:
+            symbol = str(item.get('symbol') or '')
+            if not symbol:
+                continue
+            try:
+                sig = json.dumps(item, sort_keys=True, ensure_ascii=False,
+                                 default=str)
+            except Exception:                                # noqa: BLE001
+                sig = None
+            if sig is None or pushed.get(symbol) != sig:
+                if sig is not None:
+                    pushed[symbol] = sig
+                changed_quotes.append(item)
+        if len(pushed) > 1200:
+            for stale in list(pushed)[:200]:
+                pushed.pop(stale, None)
+        if changed_quotes:
+            self.push(_protocol.patch_rows_update(changed_quotes))
         self._remember_quotes(quotes)          # ★ 写快照（下次首屏用 ✓）
         for item in quotes:
             self._last_rows[str(item.get('symbol'))] = item

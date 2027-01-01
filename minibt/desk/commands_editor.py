@@ -610,7 +610,12 @@ class EditorCommands:
         from . import personal as _pi
         from .app import (imported_indicator_entries, strategy_choices,
                           LOCAL_STRATEGY_REPLAY_BARS)
-        path = str((payload or {}).get('path') or '')
+        payload_data = payload or {}
+        strategy_params = (dict(payload_data.get('strategy_params'))
+                           if isinstance(payload_data.get('strategy_params'),
+                                         dict) else None)
+        params_update = bool(payload_data.get('_params_update'))
+        path = str(payload_data.get('path') or '')
         if not path or not os.path.isfile(path):
             self.push(_protocol.patch_toast('文件不存在', 'warning'))
             return
@@ -673,9 +678,12 @@ class EditorCommands:
                            'pinned': self.strategy_pinned_contracts(path)})
         except Exception:                                    # noqa: BLE001
             ...
-        # ★ 「只读叠加」：策略只算线、不交易（本地图表；同一页可叠多个 ✓）
-        if payload.get('overlay') and payload.get('local'):
-            self._on_local_add_overlay(payload)
+        # ★ 「只读叠加」：策略只算线、不交易（本地 / 实时图表都可叠多个 ✓）
+        if payload.get('overlay'):
+            if payload.get('local'):
+                self._on_local_add_overlay(payload)
+            else:
+                self._on_realtime_add_overlay(payload)
             return
         # ★ 本地图表：指标走 `local_add_indicator`（按 CSV 重算 ✓）
         if payload.get('local'):
@@ -835,11 +843,13 @@ class EditorCommands:
                     #   清掉（布局 / 指标保留），再跑新策略 ✓
                     #   `page_names` 是**自动布局之前**取的旧格子名（自动布局
                     #   会改写 `_local_cell_names` → 不取旧的就清不到旧格子 ✗）
-                    self._clear_local_page_strategies(name, also=page_names,
-                                                      page=page)
+                    if not params_update:
+                        self._clear_local_page_strategies(name, also=page_names,
+                                                          page=page)
                     self._local_strategy_seq += 1
                     job = self._local_strategy_seq
-                    self._local_strategy_jobs[name] = job
+                    job_key = self._local_strategy_job_key(name, page)
+                    self._local_strategy_jobs[job_key] = job
                     replay_bars = LOCAL_STRATEGY_REPLAY_BARS or len(frame)
                     preview_mode = bool((payload or {}).get('preview'))
                     if preview_mode:
@@ -855,7 +865,8 @@ class EditorCommands:
                         target=self._run_local_strategy_overlay,
                         args=(name, cell, path, cls, frames, job, page,
                               list(contracts or []),
-                              bool((payload or {}).get('preview'))),
+                              bool((payload or {}).get('preview')),
+                              strategy_params),
                         name=f'local-strategy-{name}', daemon=True).start()
                     return
                 entries = [entry for entry in _pi.scan('indicator')
@@ -916,6 +927,7 @@ class EditorCommands:
                     self.push(_protocol.patch_toast(message, 'warning'))
                 return
         requested = str((payload or {}).get('symbol') or '')
+        target_cell = max(0, int((payload or {}).get('cell') or 0))
         if requested in self.tabs:
             symbol_of = requested
         else:
@@ -925,6 +937,14 @@ class EditorCommands:
                 symbol_of = next(iter(self.tabs), '')
         # ★ `page` = 页签 id：同一合约开多页时策略**只挂这一页** ✓
         tab_id = str((payload or {}).get('page') or '')
+        # ★ 第 82 轮：延迟重试载荷带 `_retry_job`；期间删除 / 替换策略后
+        #   `_strat_job` 已推进，旧重试直接丢弃，不能把已删除策略重挂回来 ✓
+        retry_job_raw = payload_data.get('_retry_job')
+        if retry_job_raw is not None:
+            guard_info = (self._page_info(tab_id, symbol_of) if tab_id
+                          else self.tabs.setdefault(symbol_of, {}))
+            if int(guard_info.get('_strat_job') or 0) != int(retry_job_raw):
+                return
         # ★ 先看这个文件里有什么类：**策略优先**（用户要求 ✓）
         module = _pi._import_file(path)
         if module is not None:
@@ -953,7 +973,8 @@ class EditorCommands:
                 # ★ 一个页面只放一个策略：换策略（同一个 / 另一个）先把**上一个**
                 #   清掉（含所有布局格），布局 / 指标保留 ✓
                 #   ⚠ 只清**这一页**（同合约多页互不影响）✓
-                self._remove_strategy_of(symbol_of, page=tab_id)
+                if not params_update:
+                    self._remove_strategy_of(symbol_of, page=tab_id)
                 info = (self._page_info(tab_id, symbol_of) if tab_id
                         else self.tabs.setdefault(symbol_of, {}))
                 cycle = int(info.get('cycle') or 60)
@@ -971,12 +992,36 @@ class EditorCommands:
                     f'正在加载策略 {cls.__name__}（取合约 K 线 + 计算，稍等）…',
                     'info')
                 _t0 = time.monotonic()
-                prepared = self._prepare_realtime_strategy(
-                    symbol_of, info, path, cls, cycle, page=tab_id)
+                prepared = None
+                if params_update:
+                    prepared = self._reuse_realtime_strategy_prepared(
+                        symbol_of, info, cycle, page=tab_id)
+                if not prepared:
+                    prepared = self._prepare_realtime_strategy(
+                        symbol_of, info, path, cls, cycle, page=tab_id)
                 _dt = time.monotonic() - _t0
                 if _dt >= 1.0:
                     self.push_log(f'[性能] 策略取数 {_dt:.2f}s', 'info')
                 if not prepared.get('ok'):
+                    attempts = int((payload or {}).get('_retry') or 0)
+                    if prepared.get('retry') and attempts < 4:
+                        retry_payload = dict(payload or {})
+                        retry_payload['_retry'] = attempts + 1
+                        if tab_id:
+                            retry_payload['page'] = tab_id
+                        retry_job = int(info.get('_strat_job') or 0)
+                        retry_payload['_retry_job'] = retry_job
+                        self._strategy_retries.append({
+                            'at': time.monotonic() + 2.0,
+                            'payload': retry_payload,
+                            'guard_info': info,
+                            'guard_job': retry_job,
+                        })
+                        self.push_log(
+                            f'策略 {cls.__name__} 需要等待 K 线历史加载，'
+                            f'2 秒后自动重试（第 {attempts + 1}/4 次）…',
+                            'info')
+                        return
                     message = (f'策略 {cls.__name__} 加到图表失败：'
                                f'{prepared.get("error")}')
                     self.push_log(message, 'error')
@@ -1053,7 +1098,9 @@ class EditorCommands:
             loaded2 = []
             for entry in imported:
                 if self._on_add_indicator({'key': entry['key'], 'params': {},
-                                           'symbol': symbol_of}):
+                                           'symbol': symbol_of,
+                                           'cell': target_cell,
+                                           'page': tab_id}):
                     loaded2.append(entry['name'])
             if loaded2:
                 self.push_log('已按文件里的导入加到图表：'
@@ -1072,7 +1119,9 @@ class EditorCommands:
         loaded, failed = [], []
         for key in keys:
             ok = self._on_add_indicator({'key': key, 'params': {},
-                                         'symbol': symbol})
+                                         'symbol': symbol,
+                                         'cell': target_cell,
+                                         'page': tab_id})
             (loaded if ok else failed).append(key.split('/')[-1])
         # ★ 同上：只有真的加上才报成功 ✓
         if loaded:
@@ -1148,14 +1197,21 @@ class EditorCommands:
         try:
             from . import personal as _pi
             from . import indicator_preflight as _pf
-            entries = _pi.scan(kind)
-            entry = next((item for item in entries
-                          if str(item.get('key') or '') == text), None)
+            # ★ 先按单个 key 直接定位目标脚本（只 import 那一个文件）：
+            #   启动恢复本地图表个人指标时，全局 `scan()` 会把教程目录上百个
+            #   脚本同步 import 一遍（数秒，还会触发脚本顶层副作用）→ 主线程
+            #   被占住、K 线加载被判超时 ✗
+            finder = getattr(_pi, 'entry_for_key', None)
+            entry = finder(text, kind=kind) if callable(finder) else None
             if entry is None:
-                resolved = _pi.resolve_key(text, entries=entries)
+                entries = _pi.scan(kind)
                 entry = next((item for item in entries
-                              if str(item.get('key') or '') == resolved),
-                             None)
+                              if str(item.get('key') or '') == text), None)
+                if entry is None:
+                    resolved = _pi.resolve_key(text, entries=entries)
+                    entry = next((item for item in entries
+                                  if str(item.get('key') or '') == resolved),
+                                 None)
             path = str((entry or {}).get('path') or '')
             if not path:
                 return {'ok': True}

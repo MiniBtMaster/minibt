@@ -21,6 +21,19 @@ from typing import Any, Optional
 from .symbols import quote_row, row
 from .rate_limit import RequestGate
 
+
+def desk_print(message: str, *, flush: bool = True) -> None:
+    """后台线程的控制台日志：窗口关闭 / stdout 已关闭时不抛异常 ✓
+
+    用户 2026-12-28 实测：关窗时 Qt 已关闭 stdout，全球行情后台线程正好
+    网络超时 → `_warn()` 里 `print` 抛 `ValueError: I/O operation on closed file`，
+    异常逃到 `_loop()` 的 `print` 再抛一次 → 后台线程带 Traceback 退出。
+    """
+    try:
+        print(message, flush=flush)
+    except (AttributeError, OSError, ValueError):
+        ...
+
 #: 一次最多拉多少只的报价（股票快照单次上限 ~400，留余量 ✓）
 QUOTE_CHUNK = 200
 
@@ -311,6 +324,8 @@ class BaseFeed:
     has_book = True
     #: 价格基准：`''` = 交易所原始价；`adjusted` = **已复权**（Yahoo 股票/ETF）✓
     price_basis = ''
+    #: 是否启用“行情专属版本”（期货源为 True；账户推送不推它）✓
+    tracks_market_updates = False
     #: 独立交易通道（XTP / IB / CTP …）：**行情与交易可以分开** ✓
     #:   行情走富途（`api`），交易挂 `trader`（tqsdk 兼容 shim）；
     #:   `Trading.api()` 优先返回 `trader` —— 见 `minibt/desk/trading.py`。
@@ -341,6 +356,9 @@ class BaseFeed:
         self._gate = RequestGate()
         #: 行情更新版本（pump_update 收到业务数据更新时递增；tick 据此跳过未变化 K 线重算）
         self.update_version = 0
+        #: 真正的**行情**更新版本：账户 / 成交推送也会让 update_version +1，
+        #: 但行情报价 / K 线冻结时它不会动 → 看门狗用它判断“行情僵死” ✓
+        self.market_version = 0
         #: 按 symbol 的 K 线脏版本（能用 api.is_changing 判定时启用；否则退回全局版本）
         self._kline_raw: dict = {}
         self._symbol_versions: dict = {}
@@ -514,6 +532,7 @@ class BaseFeed:
                         self.update_version = int(
                             getattr(self, 'update_version', 0) or 0) + 1
                         self._mark_kline_dirty(api)
+                        self._mark_market_dirty(api)
                     return None
                 except Exception as error:                   # noqa: BLE001
                     text = str(error)
@@ -525,6 +544,46 @@ class BaseFeed:
                         continue
                     return error
             return None
+
+    def _mark_market_dirty(self, api) -> None:
+        """记录**行情**（报价 / K 线）是否真的变化，忽略账户推送 ✓
+
+        天勤同一连接里账户 / 成交推送也会让 ``wait_update`` 返回 True；
+        若只看 ``update_version``，md 行情静默冻结时看门狗会误以为一切正常。
+        这里用 ``is_changing`` 只盯 Quote 与 K 线序列：全都没变就不涨
+        ``market_version``，让 ``_feed_stale_watch`` 及时自动重连。
+        """
+        if not getattr(self, 'tracks_market_updates', False):
+            return
+        is_changing = getattr(api, 'is_changing', None)
+        refs: list[Any] = []
+        quote_store = getattr(self, '_quote_refs', None)
+        if isinstance(quote_store, dict):
+            items = quote_store.get('items')
+            if isinstance(items, dict):
+                refs.extend(items.values())
+        raw_map = getattr(self, '_kline_raw', None)
+        if isinstance(raw_map, dict):
+            refs.extend(raw_map.values())
+        if not callable(is_changing) or not refs:
+            # 还没有订阅对象 / 测试替身：保守按“有行情更新”处理，避免误重连
+            self.market_version = int(
+                getattr(self, 'market_version', 0) or 0) + 1
+            return
+        checked = 0
+        failed = 0
+        for obj in refs:
+            try:
+                checked += 1
+                if is_changing(obj):
+                    self.market_version = int(
+                        getattr(self, 'market_version', 0) or 0) + 1
+                    return
+            except Exception:                                    # noqa: BLE001
+                failed += 1
+        if checked and failed == checked:
+            self.market_version = int(
+                getattr(self, 'market_version', 0) or 0) + 1
 
     def _fast_query(self, api) -> None:
         """把 `api._get_symbol_list` 换成**不等待**的版本 ✓
@@ -780,15 +839,43 @@ class BaseFeed:
                     if quote is not None:
                         out.append(self.row_of(symbol, quote))
             return out
+        # ★ 天勤 `Quote` 是**就地更新的引用**：首次 `get_quote` 订阅后缓存
+        #   实体，后续每拍只读它（不再逐个抢 api_lock / 走 _fast_call）✓
+        #   换 api（重连 / 切账户）自动失效；`use_quote_list` 分支不受影响。
         for symbol in symbols:
             try:
-                quote = self._fast_call(api.get_quote, symbol)
-            except Exception:                                    # noqa: BLE001 S112
+                quote = self._quote_ref(symbol, api=api)
+            except Exception:                                # noqa: BLE001 S112
                 continue
             if quote is None:
                 continue
             out.append(self.row_of(symbol, quote))
         return out
+
+    def _quote_ref(self, symbol: str, api=None):
+        """单合约天勤 Quote 引用（按 api 实例缓存；原地更新）✓"""
+        symbol = str(symbol or '')
+        if not symbol or not self.valid_symbol(symbol):
+            # 本地指标 / 策略代号（tv:ADX…、2）送进 TqApi 会触发
+            # “contains non-existent instrument”，还会污染行情请求队列 ✗
+            return None
+        api = api if api is not None else self.api
+        if api is None:
+            return None
+        refs = self.__dict__.get('_quote_refs')
+        api_id = id(api)
+        if (not isinstance(refs, dict)
+                or refs.get('api_id') != api_id):
+            refs = {'api_id': api_id, 'items': {}}
+            self._quote_refs = refs
+        cached = refs['items']
+        quote = cached.get(str(symbol))
+        if quote is None:
+            quote = self._fast_call(api.get_quote, str(symbol))
+            if quote is None:
+                return None
+            cached[str(symbol)] = quote
+        return quote
 
     def spec(self, symbol: str):
         """单个合约的 ``get_quote``（图表用；期货是 live 引用 ✓）"""
@@ -796,7 +883,7 @@ class BaseFeed:
         if api is None or not self.valid_symbol(str(symbol)):
             return None
         try:
-            return self._fast_call(api.get_quote, symbol)
+            return self._quote_ref(str(symbol), api=api)
         except Exception:                                        # noqa: BLE001
             return None
 
@@ -1032,7 +1119,7 @@ class BaseFeed:
                     return
                 except Exception:                                # noqa: BLE001
                     ...
-            print(f'[desk] 关闭行情源失败（{self.kind}）：{error!r}', flush=True)
+            desk_print(f'[desk] 关闭行情源失败（{self.kind}）：{error!r}')
 
     def name_of(self, symbol: str) -> str:
         with self._lock:
@@ -1071,6 +1158,8 @@ class FuturesFeed(BaseFeed):
     channel = 'futures'
     label = '期货（天勤）'
     supports_trade = True
+    #: 账户推送与行情共用一条连接 → 启用行情专属版本，防止报价 / K 线冻结被掩盖 ✓
+    tracks_market_updates = True
     #: 天勤 `datetime` 是 UTC → 行情更新时间显示要 +8 ✓
     time_shift_hours = TZ_OFFSET_HOURS
 
@@ -1238,6 +1327,8 @@ class StockFeed(BaseFeed):
     CALL_TIMEOUT = 1.5
     #: 卡过 / 报错后这段时间（秒）内直接跳过，避免每拍都卡 ✓
     SLOW_BACKOFF = 15.0
+    #: 股票快照缓存有效时间：首次同步取；后续先返回缓存并后台刷新 ✓
+    QUOTE_CACHE_TTL = 0.8
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1327,8 +1418,8 @@ class StockFeed(BaseFeed):
             self.last_slow_reason = 'timeout'
             if not was_slow:
                 # 只提示一次（否则每拍刷屏 ✗）——富途网关没开时用户能看到原因
-                print(f'[desk] 股票行情超时（>{limit:.1f}s）→ {self.SLOW_BACKOFF:.0f}s '
-                      '内跳过（FutuOpenD 开了吗？）', flush=True)
+                desk_print(f'[desk] 股票行情超时（>{limit:.1f}s）→ {self.SLOW_BACKOFF:.0f}s '
+                           '内跳过（FutuOpenD 开了吗？）')
             return default
         if 'error' in box:
             self._slow_until = time.monotonic() + self.SLOW_BACKOFF
@@ -1408,16 +1499,100 @@ class StockFeed(BaseFeed):
         except Exception:                                        # noqa: BLE001
             return False
 
-    def quotes(self, symbols: list[str]) -> list[dict]:
-        """股票必须**每次重取快照**（不像期货是 live 引用 ✓）；带超时 ✓"""
+    def _stock_quote_fetch(self, symbols: list[str]) -> dict:
+        """同步取一批股票快照并写入缓存（调用方保证在有超时保护里）✓"""
         from . import stocks as _stocks
-        symbols = self._only_stocks(symbols)
+        symbols = [str(item) for item in (symbols or []) if str(item)]
+        if not symbols:
+            return {}
         items = self._guarded(
-            lambda: _stocks.quotes(self.api, symbols), None)             or [None] * len(symbols)
+            lambda: _stocks.quotes(self.api, symbols), None)
+        if not isinstance(items, list):
+            return {}
+        cache = self.__dict__.setdefault('_stock_quote_cache', {})
+        now = time.monotonic()
+        out = {}
+        for symbol, quote in zip(symbols, items):
+            if quote is None:
+                continue
+            cache[symbol] = (now, quote)
+            out[symbol] = quote
+        return out
+
+    def _schedule_stock_quote_refresh(self, symbols: list[str]) -> None:
+        """后台刷新股票快照（主线程只读缓存；同一时刻最多一个后台线程）✓"""
+        symbols = [str(item) for item in (symbols or []) if str(item)]
+        if not symbols:
+            return
+        lock = self.__dict__.get('_stock_quote_lock')
+        if lock is None:
+            lock = self._stock_quote_lock = threading.Lock()
+        pending = self.__dict__.get('_stock_quote_pending')
+        if pending is None:
+            pending = self._stock_quote_pending = set()
+        with lock:
+            pending.update(symbols)
+            if self.__dict__.get('_stock_quote_busy'):
+                return
+            self._stock_quote_busy = True
+
+        def work() -> None:
+            try:
+                while True:
+                    with lock:
+                        batch = list(pending)
+                        pending.clear()
+                        if not batch:
+                            self._stock_quote_busy = False
+                            return
+                    try:
+                        self._stock_quote_fetch(batch)
+                    except Exception:                        # noqa: BLE001
+                        ...
+            except Exception:                                # noqa: BLE001
+                with lock:
+                    self._stock_quote_busy = False
+
+        try:
+            threading.Thread(target=work, name='desk-stock-quotes',
+                             daemon=True).start()
+        except Exception:                                    # noqa: BLE001
+            with lock:
+                self._stock_quote_busy = False
+
+    def quotes(self, symbols: list[str]) -> list[dict]:
+        """股票报价：首次同步取；之后优先返回缓存，过期后台刷新 ✓
+
+        富途 `get_market_snapshot` 在主线程同步调用可能卡到 `CALL_TIMEOUT`；
+        现在缓存有效期内（`QUOTE_CACHE_TTL`）直接复用，过期只触发后台刷新，
+        主线程不再每拍阻塞；首次 / 新符号仍同步取一次保证首屏有数 ✓
+        """
+        symbols = self._only_stocks(symbols)
+        if not symbols:
+            return []
+        cache = self.__dict__.setdefault('_stock_quote_cache', {})
+        cold = [symbol for symbol in symbols if symbol not in cache]
+        if cold:
+            self._stock_quote_fetch(cold)
+        now = time.monotonic()
+        stale = []
+        for symbol in symbols:
+            entry = cache.get(symbol)
+            if not isinstance(entry, tuple) or len(entry) < 2:
+                continue
+            if now - float(entry[0] or 0.0) >= float(self.QUOTE_CACHE_TTL):
+                stale.append(symbol)
+        if stale:
+            self._schedule_stock_quote_refresh(stale)
         out = []
-        for symbol, quote in zip(symbols, items or []):
-            if quote is not None:
-                out.append(self.row_of(symbol, quote))
+        for symbol in symbols:
+            entry = cache.get(symbol)
+            if not isinstance(entry, tuple) or len(entry) < 2:
+                continue
+            try:
+                out.append(self.row_of(symbol, entry[1]))
+            except Exception:                                # noqa: BLE001
+                ...
         return out
 
 
@@ -1572,5 +1747,5 @@ def shift_timezone(frame, offset_hours: int | None = None):
                         _TZ_SHIFT_CACHE.pop(stale, None)
         return frame.assign(datetime=shifted.to_numpy(copy=False))
     except Exception as error:                                   # noqa: BLE001
-        print(f'[desk] 时区平移失败（保持原样）: {error!r}')
+        desk_print(f'[desk] 时区平移失败（保持原样）: {error!r}')
         return frame

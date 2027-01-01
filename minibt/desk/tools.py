@@ -567,19 +567,21 @@ SPECS: list[dict[str, Any]] = [
            'symbols': {'type': 'array', 'items': {'type': 'string'},
                        'description': '要关闭的合约列表'}}),
     _tool('desk_theme',
-          '主题 / 配色：5 套预设 + 底色 / 强调色 / 对比度（可存成命名预设）✓',
+          '主题 / 配色：5 套预设 + 自定义（底色 / 强调色 / 主题色 / 对比度，可存成命名预设）✓',
           {'theme': _str('graphite / dark / light / nord / '
-                         'solarized-light / system（可空）'),
-           'background': _str('自定义底色 #RRGGBB（空串 = 不覆盖）'),
-           'accent': _str('自定义强调色 #RRGGBB（空串 = 不覆盖）'),
+                         'solarized-light / system / custom（可空）'),
+           'background': _str('自定义底色 #RRGGBB（仅 custom 主题生效；空串 = 不覆盖）'),
+           'accent': _str('自定义主题色 #RRGGBB（空串 = 不覆盖）'),
            'contrast': _int('对比度 0-100（50 = 默认）'),
+           'surface_accent': _str('自定义强调色 #RRGGBB（仅 custom 主题生效）'),
+           'surface_accent_opacity': _int('强调色透明度 0-100（默认 100）'),
            'preset': _str('套用「我的主题」里存的名字'),
            'save_as': _str('顺手把改完的配色存成这个命名预设'),
            'delete_preset': _str('删掉一个命名预设'),
            'rename_preset': _str('改名：旧名>新名'),
            'export_presets': _bool('true = 导出到 JSON 文件'),
            'import_presets': _str('JSON 文本 / true（读默认文件）'),
-           'reset': _bool('true = 清掉底色 / 强调色 / 对比度')}),
+           'reset': _bool('true = 清掉底色 / 强调色 / 主题色 / 对比度')}),
     _tool('desk_position_action',
           '持仓行右键：市价平 / 反手 / 全平（**会真实交易**）',
           {'action': _str('close / reverse / all'),
@@ -5066,11 +5068,13 @@ def _call_theme(desk, args: dict[str, Any]) -> str:
                           'error': f'没有这个命名预设：{preset}',
                           'presets': [item['name'] for item in _presets.load()]})
         payload['preset'] = preset
-    for name in ('background', 'accent'):
+    for name in ('background', 'accent', 'surface_accent'):
         if name in args and args.get(name) is not None:
             payload[name] = str(args.get(name) or '')
     if args.get('contrast') not in (None, ''):
         payload['contrast'] = args.get('contrast')
+    if args.get('surface_accent_opacity') not in (None, ''):
+        payload['surface_accent_opacity'] = args.get('surface_accent_opacity')
     if args.get('reset'):
         payload['reset'] = True
     if args.get('save_as'):
@@ -5120,10 +5124,11 @@ def _call_theme(desk, args: dict[str, Any]) -> str:
                       'state': state,
                       'presets': [item['name'] for item in _presets.load()]})
     if payload.get('theme') and payload['theme'] not in (
-            'graphite', 'dark', 'light', 'nord', 'solarized-light', 'system'):
+            'graphite', 'dark', 'light', 'nord', 'solarized-light', 'system',
+            'custom'):
         return _json({'ok': False,
                       'error': 'theme 只能是 graphite / dark / light / nord / '
-                               'solarized-light / system'})
+                               'solarized-light / system / custom'})
     desk._on_set_theme(payload)
     state = _theme_state(desk)
     # ★ 顶层保留 `theme`（v1.3.7 起的老回执形状，调用方 / 测试都认它）✓

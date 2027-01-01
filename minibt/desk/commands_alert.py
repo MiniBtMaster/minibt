@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from typing import Any
 
@@ -570,6 +571,23 @@ class AlertCommands:
         self._push_alerts()
         self.push_log('已清除全部价格预警', 'info')
 
+    @staticmethod
+    def _alert_check_budget() -> float:
+        """每拍预警检查预算（秒；生产默认 0.25s，测试默认不限）✓
+
+        预警多 / 带指标·公式·画线时，单拍全部同步检查会造成尖峰；超预算时
+        本拍停下、游标轮转到下一条，下一拍继续（不丢预警，最多延后 1~2 拍）✓
+        """
+        raw = str(os.environ.get('MINIBT_DESK_ALERT_BUDGET') or '').strip()
+        if raw:
+            try:
+                return max(0.0, float(raw))
+            except (TypeError, ValueError):
+                return 0.25
+        if os.environ.get('PYTEST_CURRENT_TEST'):
+            return 0.0
+        return 0.25
+
     def check_alerts(self) -> None:
         """每拍检查：按**方向**（穿过/上穿/下穿）+ **到期** / 重复触发 ✓
 
@@ -582,7 +600,22 @@ class AlertCommands:
         now = time.time()
         changed = False
         saw_bar_context = False
-        for alert in self.alerts:
+        all_alerts = list(self.alerts)
+        total_alerts = len(all_alerts)
+        cursor = int(getattr(self, '_alert_cursor', 0) or 0) % total_alerts
+        if cursor:
+            all_alerts = all_alerts[cursor:] + all_alerts[:cursor]
+        budget = self._alert_check_budget()
+        started_at = time.monotonic()
+        processed = 0
+        incomplete = False
+        self._alert_formula_tick_cache = {}
+        for alert in all_alerts:
+            if (budget > 0 and processed > 0
+                    and time.monotonic() - started_at > budget):
+                incomplete = True
+                break
+            processed += 1
             if alert.get('paused'):
                 continue
             muted_until = float(alert.get('muted_until') or 0)
@@ -711,7 +744,8 @@ class AlertCommands:
                                 saved = row
                                 break
                     bars = self._alert_drawing_bars(alert)
-                    stats = _da_stats.event_stats(saved, bars)
+                    stats = self._alert_drawing_stats_cached(
+                        alert, saved, bars)
                     if stats:
                         alert['last_stats'] = stats
                         log_text += f' · 统计：{stats["summary"]}'
@@ -844,7 +878,13 @@ class AlertCommands:
                        or self._alert_account_label(
                            symbol, str(alert.get('account') or '')),
                        'qty': int(alert.get('qty') or 1)})
-        if saw_bar_context and getattr(self, '_alert_warmup', False):
+        self._alert_formula_tick_cache = None
+        if incomplete and total_alerts:
+            self._alert_cursor = (cursor + processed) % total_alerts
+        else:
+            self._alert_cursor = 0
+        if (saw_bar_context and not incomplete
+                and getattr(self, '_alert_warmup', False)):
             self._alert_warmup = False
         if changed:
             self._save_alerts()
@@ -1092,7 +1132,7 @@ class AlertCommands:
                     except Exception:                        # noqa: BLE001
                         row = None
                 bars = self._alert_drawing_bars(probe)
-                stats = _da.event_stats(row, bars)
+                stats = self._alert_drawing_stats_cached(probe, row, bars)
                 if not stats:
                     return False, last
                 if condition == 'touch':
@@ -1335,6 +1375,10 @@ class AlertCommands:
         cycle = int(alert.get('cycle') or 0)
         page = str(alert.get('page') or '')
         account = str(alert.get('account') or '')
+        tick_cache = getattr(self, '_alert_formula_tick_cache', None)
+        cache_key = (symbol, cycle, page, account)
+        if isinstance(tick_cache, dict) and cache_key in tick_cache:
+            return dict(tick_cache[cache_key])
         values: dict[str, Any] = {
             'price': None, 'close': None, 'open': None, 'high': None,
             'low': None, 'volume': None, 'oi': None,
@@ -1382,6 +1426,8 @@ class AlertCommands:
             values['price'] = last
             if values.get('close') is None:
                 values['close'] = last
+        if isinstance(tick_cache, dict):
+            tick_cache[cache_key] = dict(values)
         return values
 
 
@@ -1449,11 +1495,32 @@ class AlertCommands:
             if cond.get(key) not in (None, ''):
                 merged[key] = cond.get(key)
         values = self._alert_formula_context(merged)
+        # ★ 纯字段公式（不调用 price()/ind()）按 (表达式 + 变量快照) 缓存
+        #   求值结果：同一根 K 线 / 同一行情快照下每拍复用，降低主线程开销 ✓
+        simple_formula = 'price(' not in expr and 'ind(' not in expr
+        cache_key = None
+        cache = None
+        if simple_formula:
+            try:
+                cache_key = (expr, tuple(sorted(values.items())))
+                cache = getattr(self, '_alert_formula_eval_cache', None)
+                if isinstance(cache, dict) and cache_key in cache:
+                    hit, value = cache[cache_key]
+                    cond['prev'] = value
+                    return bool(hit), value
+            except Exception:                                    # noqa: BLE001
+                cache_key = None
         funcs = {
             'price': self._alert_formula_price_func(merged),
             'ind': self._alert_formula_ind_func(merged),
         }
         hit, value = _formula.eval_formula(expr, values, funcs)
+        if cache_key is not None:
+            if not isinstance(cache, dict):
+                cache = self._alert_formula_eval_cache = {}
+            cache[cache_key] = (bool(hit), value)
+            while len(cache) > 256:
+                cache.pop(next(iter(cache)), None)
         cond['prev'] = value
         return bool(hit), value
 
@@ -1522,6 +1589,77 @@ class AlertCommands:
                 f'已挂 {" / ".join(done)} 预警', 'success'))
 
 
+    @staticmethod
+    def _signal_snapshot_value(frame, key: str, spec: dict) -> int:
+        from . import ta as _ta
+        value = 0
+        if frame is not None and key:
+            try:
+                data = _ta.snapshot(frame, rows=[{
+                    'key': key,
+                    'group': str(spec.get('group') or 'other'),
+                    'line': str(spec.get('line') or ''),
+                    'signal': spec,
+                }])
+                rows = data.get('groups') or []
+                for group in rows:
+                    for row in group.get('rows') or []:
+                        value = int(row.get('signal') or 0)
+            except Exception:                                    # noqa: BLE001
+                value = 0
+        return value
+
+    @staticmethod
+    def _alert_signal_sig(frame, key: str, spec: dict):
+        try:
+            stamp = frame['datetime'].iloc[-1]
+            stamp = int(getattr(stamp, 'value', stamp))
+            close = round(float(frame['close'].iloc[-1]), 6)
+            return (str(key or ''), len(frame), stamp, close,
+                    json.dumps(spec or {}, sort_keys=True,
+                               ensure_ascii=False, default=str))
+        except Exception:                                        # noqa: BLE001
+            return (str(key or ''), id(frame),
+                    json.dumps(spec or {}, sort_keys=True,
+                               ensure_ascii=False, default=str))
+
+    def _signal_snapshot_async(self, frame, key: str,
+                               spec: dict) -> int | None:
+        """信号快照缓存 + 后台计算（未算完返回 None，下一拍再取）✓"""
+        if not self._alerts_async_enabled():
+            return self._signal_snapshot_value(frame, key, spec)
+        sig = self._alert_signal_sig(frame, key, spec)
+        cache = getattr(self, '_alert_signal_cache', None)
+        if not isinstance(cache, dict):
+            cache = self._alert_signal_cache = {}
+        if sig in cache:
+            return int(cache[sig] or 0)
+        inflight = getattr(self, '_alert_signal_inflight', None)
+        if not isinstance(inflight, dict):
+            inflight = self._alert_signal_inflight = {}
+        if inflight.get(sig):
+            return None
+        inflight[sig] = True
+
+        def work() -> None:
+            try:
+                value = self._signal_snapshot_value(frame, key, spec)
+                cache[sig] = value
+                while len(cache) > 256:
+                    cache.pop(next(iter(cache)), None)
+            except Exception:                                    # noqa: BLE001
+                ...
+            finally:
+                inflight.pop(sig, None)
+
+        try:
+            threading.Thread(target=work, name='desk-alert-signal',
+                             daemon=True).start()
+        except Exception:                                        # noqa: BLE001
+            inflight.pop(sig, None)
+            return self._signal_snapshot_value(frame, key, spec)
+        return None
+
     def _signal_alert_hit(self, alert: dict):
         """信号预警是否命中（`op` = buy / sell / neutral）；15 秒缓存 ✓"""
         now = time.time()
@@ -1529,7 +1667,6 @@ class AlertCommands:
         if now - float(cached) < 15.0 and alert.get('_sig'):
             value = int(alert.get('_sig') or 0)
         else:
-            from . import ta as _ta
             symbol = str(alert.get('symbol') or '')
             key = str(alert.get('key') or '')
             spec = dict(alert.get('signal') or {})
@@ -1558,18 +1695,11 @@ class AlertCommands:
                 frame = self._ta_frame(symbol) if symbol else None
             value = 0
             if frame is not None and key:
-                try:
-                    data = _ta.snapshot(frame, rows=[{
-                        'key': key, 'group': str(spec.get('group') or 'other'),
-                        'line': str(spec.get('line') or ''),
-                        'signal': spec,
-                    }])
-                    rows = data.get('groups') or []
-                    for group in rows:
-                        for row in group.get('rows') or []:
-                            value = int(row.get('signal') or 0)
-                except Exception:                            # noqa: BLE001
-                    value = 0
+                pending = self._signal_snapshot_async(frame, key, spec)
+                if pending is None:
+                    # 后台算指标快照中：这拍先不判定（下一拍命中缓存再判）✓
+                    return False, None
+                value = int(pending or 0)
             alert['_sig'] = value
             alert['_sig_checked'] = now
         want = str(alert.get('op') or 'buy').lower()
@@ -1592,7 +1722,7 @@ class AlertCommands:
         info = None
         try:
             if page and not page.startswith('local'):
-                info = self._page_info(page, symbol)
+                info = self._alert_page_info(page, symbol)
             elif symbol:
                 info = self.tabs.get(symbol)
         except Exception:                                    # noqa: BLE001
@@ -1663,6 +1793,41 @@ class AlertCommands:
         except Exception:                                        # noqa: BLE001
             return ''
 
+    @staticmethod
+    def _alert_bars_sig(bars) -> Any:
+        if not bars:
+            return (0,)
+        try:
+            last = bars[-1] or {}
+            return (len(bars), last.get('time'), last.get('close'),
+                    last.get('high'), last.get('low'),
+                    last.get('volume'))
+        except Exception:                                    # noqa: BLE001
+            return (len(bars),)
+
+    def _alert_drawing_stats_cached(self, alert: dict, row: Any,
+                                    bars: Any):
+        """画线事件统计缓存（同一根 K 线 / 同一画线配置每拍复用）✓"""
+        from . import drawing_alerts as _da
+        key = (str((alert or {}).get('drawing_key') or ''),
+               str((alert or {}).get('drawing_id') or ''),
+               self._alert_bars_sig(bars),
+               json.dumps(row or {}, sort_keys=True, ensure_ascii=False,
+                          default=str))
+        cache = getattr(self, '_alert_drawing_stats_cache', None)
+        if not isinstance(cache, dict):
+            cache = self._alert_drawing_stats_cache = {}
+        if key in cache:
+            return cache[key]
+        try:
+            stats = _da.event_stats(row, bars)
+        except Exception:                                    # noqa: BLE001
+            stats = None
+        cache[key] = stats
+        while len(cache) > 128:
+            cache.pop(next(iter(cache)), None)
+        return stats
+
     def _alert_drawing_bars(self, alert: dict) -> list[dict]:
         """画线预警所在格子的缓存 K 线（VolumeProfile 计算 POC/VAH/VAL 用）"""
         symbol = str(alert.get('symbol') or '')
@@ -1675,7 +1840,7 @@ class AlertCommands:
         info = None
         try:
             if page and not page.startswith('local'):
-                info = self._page_info(page, symbol)
+                info = self._alert_page_info(page, symbol)
             elif symbol:
                 info = self.tabs.get(symbol)
         except Exception:                                    # noqa: BLE001
@@ -1694,10 +1859,23 @@ class AlertCommands:
             frame = record[2]
         if frame is None:
             return []
+        # ★ bars_from_frame(10k 行) 不便宜：同一帧缓存结果，画线 / VP 预警
+        #   每拍复用（只保留最近 8 帧；帧对象被替换后旧缓存自然淘汰）✓
+        cache = getattr(self, '_alert_bars_cache', None)
+        if not isinstance(cache, dict):
+            cache = self._alert_bars_cache = {}
+        cache_key = (id(info), int(cell_index), id(frame))
+        cached = cache.get(cache_key)
+        if isinstance(cached, dict) and cached.get('frame') is frame:
+            return cached.get('bars') or []
         try:
-            return _protocol.bars_from_frame(frame)
+            bars = _protocol.bars_from_frame(frame)
         except Exception:                                    # noqa: BLE001
             return []
+        cache[cache_key] = {'frame': frame, 'bars': bars}
+        while len(cache) > 8:
+            cache.pop(next(iter(cache)), None)
+        return bars
 
 
     def _alert_drawing_price(self, alert: dict, now_time: Any = None,
@@ -1719,9 +1897,21 @@ class AlertCommands:
             if str(item.get('id') or '') == drawing_id:
                 if str(item.get('type') or '') == 'VolumeProfile':
                     bars = self._alert_drawing_bars(alert)
-                    return _da.volume_profile_level(
-                        item, bars,
-                        str(alert.get('drawing_level') or 'poc'))
+                    level = str(alert.get('drawing_level') or 'poc')
+                    cache_key = (
+                        key, drawing_id, self._alert_bars_sig(bars), level,
+                        json.dumps(item, sort_keys=True, ensure_ascii=False,
+                                   default=str))
+                    cache = getattr(self, '_alert_drawing_price_cache', None)
+                    if not isinstance(cache, dict):
+                        cache = self._alert_drawing_price_cache = {}
+                    if cache_key in cache:
+                        return cache[cache_key]
+                    price = _da.volume_profile_level(item, bars, level)
+                    cache[cache_key] = price
+                    while len(cache) > 128:
+                        cache.pop(next(iter(cache)), None)
+                    return price
                 return _da.drawing_line_price(item, now_time, now_logical)
         return None
 
@@ -2404,6 +2594,53 @@ class AlertCommands:
             ...
 
 
+    @staticmethod
+    def _alerts_async_enabled() -> bool:
+        """周期告警行情预热是否放后台（生产默认开，测试默认关）✓"""
+        raw = str(os.environ.get('MINIBT_DESK_ALERTS_ASYNC') or '').strip()
+        if raw:
+            return raw.lower() not in ('0', 'false', 'off', 'no')
+        return not os.environ.get('PYTEST_CURRENT_TEST')
+
+    def _warm_alert_series(self, symbol: str, cycle: int, feed,
+                           ensure, timeout: float = 3.0) -> None:
+        """后台补拉周期告警帧（主线程禁止等 `ensure_klines(3s)`）✓"""
+        key = (str(symbol or ''), int(cycle or 0))
+        inflight = getattr(self, '_alert_series_warm', None)
+        if not isinstance(inflight, dict):
+            inflight = self._alert_series_warm = {}
+        now = time.monotonic()
+        last = float(inflight.get(key) or 0.0)
+        if last and now - last < 2.0:
+            return
+        inflight[key] = now
+
+        def work() -> None:
+            frame = None
+            try:
+                try:
+                    frame = ensure(symbol, cycle, 10000, timeout=timeout)
+                except TypeError:
+                    frame = ensure(symbol, cycle, 10000)
+            except Exception:                                    # noqa: BLE001
+                frame = None
+            finally:
+                try:
+                    if getattr(self, '_closed', False):
+                        return
+                    if frame is not None and len(frame):
+                        self.alert_series_cache().store(symbol, cycle, frame)
+                except Exception:                                # noqa: BLE001
+                    ...
+                finally:
+                    inflight.pop(key, None)
+
+        try:
+            threading.Thread(target=work, name='desk-alert-series',
+                             daemon=True).start()
+        except Exception:                                        # noqa: BLE001
+            inflight.pop(key, None)
+
     def _alert_series_frame(self, symbol: str, cycle: int):
         """取该合约 / 周期的告警行情帧（无行情源返回 None）✓"""
         symbol = str(symbol or '')
@@ -2427,6 +2664,18 @@ class AlertCommands:
             # ★ 缓存型源（全球 / 加密）第一次 `klines()` 是空的 → 有
             #   `ensure_klines()` 就等一会儿（最多 3 秒）再拿 ✓
             ensure = getattr(feed, 'ensure_klines', None)
+            if self._alerts_async_enabled():
+                # ★ 主线程只读缓存 / 同步源 klines；缓存型源未命中 → 交给
+                #   后台线程 `ensure_klines` 预热，下一拍直接用缓存（不卡 3s）✓
+                def load_main(length):
+                    return klines(symbol, cycle, int(length))
+                frame = self.alert_series_cache().frame(
+                    symbol, cycle, load_main)
+                if (frame is None or not len(frame)) and callable(ensure):
+                    kind = str(getattr(feed, 'kind', '') or '').lower()
+                    if kind not in ('futures', 'stocks', 'ctp', ''):
+                        self._warm_alert_series(symbol, cycle, feed, ensure)
+                return frame
 
             def load(length):
                 if callable(ensure):
@@ -2473,6 +2722,30 @@ class AlertCommands:
         }
 
 
+    def _alert_page_info(self, page: str, symbol: str = '') -> dict | None:
+        """只读告警所在页的页级状态，不改绑已有的 `_PageInfo` 父字典 ✓
+
+        左右布局的 cell1 合约与页签主合约不同；若直接 `_page_info(page, cell_symbol)`
+        会把该页的 `parent` / `symbol` 重绑到 cell1 合约，破坏本页共享指标 / 策略。
+        """
+        page = str(page or '')
+        if not page or page.startswith('local'):
+            return None
+        store = self.__dict__.get('_page_infos')
+        if isinstance(store, dict):
+            stored = store.get(page)
+            if isinstance(stored, dict):
+                return stored
+        if not hasattr(self, '_page_info'):
+            return None
+        # 首次创建按页签主合约建，而不是按告警的 cell 合约建 ✓
+        tab_symbol = symbol
+        if page.startswith('chart:'):
+            tab_symbol = page[6:].split('~', 1)[0] or symbol
+        info = self._page_info(page, tab_symbol)
+        return info if isinstance(info, dict) else None
+
+
     def _alert_symbol_info(self, alert: dict) -> dict | None:
         """告警关联的图表信息（用于 live bar 门控 / 恢复期判断 ✓）
 
@@ -2483,9 +2756,8 @@ class AlertCommands:
         page = str(alert.get('page') or '')
         info = None
         try:
-            if page and not page.startswith('local') \
-                    and hasattr(self, '_page_info'):
-                info = self._page_info(page, symbol)
+            if page and not page.startswith('local'):
+                info = self._alert_page_info(page, symbol)
         except Exception:                                    # noqa: BLE001
             info = None
         if not isinstance(info, dict):
@@ -2570,7 +2842,7 @@ class AlertCommands:
                 key=symbol, symbol=symbol)
 
     def _watch_cycle_warmup(self, tab: str, info: dict,
-                            arrived: int = None) -> None:
+                            arrived: int = None, page: str = '') -> None:
         """换周期看门狗：数据到了就收工，超时就**退回原周期** ✓
 
         用户 2026-11-26：切换周期时工具栏已经显示新周期，但图没换（数据还在
@@ -2603,13 +2875,13 @@ class AlertCommands:
         info['layout'] = layout
         if cell == 0 and previous > 0:
             info['cycle'] = previous
-        self.tabs[tab] = info
+        self._save_page_info(tab, info)
         # 下一拍按（恢复后的）旧周期重新全量推一遍 ✓
         self._reset_kline_state(info)
         state = info.get('_cell_state')
         if isinstance(state, dict):
             state.pop(cell, None)
-        self._push_cycle_revert(tab, info, cell)
+        self._push_cycle_revert(tab, info, cell, page=page)
         label = str(pending.get('label') or self.cycle_label(
             int(pending.get('cycle') or 0)))
         message = (f'{label} 的 K 线一直没取到（行情未就绪 / 该周期没有数据）'

@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from .. import symbols as _symbols
-from ..feeds import TZ_OFFSET_HOURS, BaseFeed, shift_timezone
+from ..feeds import TZ_OFFSET_HOURS, BaseFeed, desk_print, shift_timezone
 from . import ws as _ws
 from .base import CryptoExchange
 from .symbols import (
@@ -314,7 +314,7 @@ class CryptoFeed(BaseFeed):
                 self._step()
             except Exception as error:                       # noqa: BLE001
                 self._status.update({'ok': False, 'error': repr(error)})
-                print(f'[desk] 加密行情后台异常：{error!r}', flush=True)
+                desk_print(f'[desk] 加密行情后台异常：{error!r}')
             self._wake.wait(0.35)
             self._wake.clear()
 
@@ -619,6 +619,14 @@ class CryptoFeed(BaseFeed):
                 frame = frame.sort_values('datetime').reset_index(drop=True)
             except Exception:                                # noqa: BLE001
                 ...
+        # ★ 增量合并只追加不截断 → 长跑后 frame 会无限增长（MAX_KLINE 只限制
+        #   单次拉取长度）。裁到 MAX_KLINE 根：既止住内存增长，也不影响显示 /
+        #   向左加载更多历史（需要更长时 have < need 会自动重新全量拉取 ✓）
+        try:
+            if len(frame) > MAX_KLINE:
+                frame = frame.tail(MAX_KLINE).reset_index(drop=True)
+        except Exception:                                    # noqa: BLE001
+            ...
         bars = len(frame)
         with self._lock:
             self._frames[key] = {'frame': frame, 'bars': bars, 'at': now}
@@ -672,7 +680,9 @@ class CryptoFeed(BaseFeed):
         if key in self._warned:
             return
         self._warned.add(key)
-        print(f'[desk] {text}', flush=True)
+        if self._closed:
+            return
+        desk_print(f'[desk] {text}')
 
     def close(self) -> None:
         self._closed = True

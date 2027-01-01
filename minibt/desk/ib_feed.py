@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from . import symbols as _symbols
-from .feeds import BaseFeed
+from .feeds import BaseFeed, desk_print
 
 IB_PREFIX = 'IB'
 POLL_TTL = 1.5
@@ -555,7 +555,9 @@ class IbFeed(BaseFeed):
         if key in self._warned:
             return
         self._warned.add(key)
-        print(f'[desk] {text}', flush=True)
+        if self._closed:
+            return
+        desk_print(f'[desk] {text}')
 
     def close(self) -> None:
         self._closed = True

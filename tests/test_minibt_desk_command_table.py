@@ -49,7 +49,7 @@ def _baseline() -> dict[str, str]:
 def test_command_mapping_matches_baseline():
     """命令名 / 处理方法不能悄悄变（改名 = 前端按钮失灵 ✗）"""
     assert SPECS == _baseline()
-    assert len(SPECS) == 413
+    assert len(SPECS) == 415
 
 
 def test_no_duplicate_command_between_domains():

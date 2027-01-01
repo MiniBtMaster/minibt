@@ -20,10 +20,6 @@
 import sys, io, os
 import numpy as np
 
-# 修复 Windows GBK 下 Rich 库的 emoji 编码问题
-if sys.platform == 'win32' and hasattr(sys.stdout, 'buffer'):
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
-
 import os as _os
 import sys as _sys
 
@@ -432,6 +428,12 @@ def test_20_mixed_callback_args(plot: bool = False, gui=None):
 # ====================================================================
 if __name__ == "__main__":
     import time
+
+    # 修复 Windows GBK 下 Rich 库的 emoji 编码问题（只在本脚本直接运行时改流；
+    # 被 desk 当作个人指标脚本导入时不能动宿主进程的 sys.stdout ✓）
+    if sys.platform == 'win32' and hasattr(sys.stdout, 'buffer'):
+        sys.stdout = io.TextIOWrapper(
+            sys.stdout.buffer, encoding='utf-8', errors='replace')
 
     start = time.time()
     passed = 0

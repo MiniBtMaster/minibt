@@ -1648,22 +1648,74 @@ class TqObjs(Base):
         # ★ 多账户（快期模拟 + 实盘）模式下，取持仓 / 建目标仓任务都要带账户，
         self.Quote = self._api.get_quote(self.symbol)
         #   否则 tqsdk 找不到默认账户（实测多账户时 ``_check_valid(None)`` → None）
-        account_kwargs = ({'account': self.account}
-                          if self.account is not None else {})
+        account_kwargs = {'account': self.account} \
+            if self.account is not None else {}
         self.Position = self._api.get_position(self.symbol, **account_kwargs)
+        self.TargetPosTask = self._create_target_pos_task()
+
+    def _create_target_pos_task(self):
+        """新建 TargetPosTask（股票 Api 优先用自带的股票版 ✓）"""
         # ★ 股票（StockApi）自带股票版 TargetPosTask → 优先用 ✓
         factory = getattr(self._api, 'target_pos_task', None)
         if callable(factory):
-            self.TargetPosTask = factory(self.symbol)
-        else:
+            return factory(self.symbol)
+        try:
+            from tqsdk import TargetPosTask
+        except ImportError as error:
+            raise ImportError(
+                "实盘交易功能需要依赖 tqsdk，请安装： pip install tqsdk"
+                "（或使用 minibt.StockApi 接富途股票）") from error
+        account_kwargs = ({'account': self.account}
+                          if self.account is not None else {})
+        return TargetPosTask(self._api, self.symbol, **account_kwargs)
+
+    @staticmethod
+    def _target_pos_finished(task) -> bool:
+        """TargetPosTask 是否已经结束（天勤 cancel 后不可再设手数 ✓）"""
+        if task is None:
+            return True
+        if getattr(task, '_minibt_canceled', False):
+            return True
+        finished = getattr(task, 'is_finished', None)
+        if callable(finished):
             try:
-                from tqsdk import TargetPosTask
-            except ImportError as error:
-                raise ImportError(
-                    "实盘交易功能需要依赖 tqsdk，请安装： pip install tqsdk"
-                    "（或使用 minibt.StockApi 接富途股票）") from error
-            self.TargetPosTask = TargetPosTask(self._api, self.symbol,
-                                               **account_kwargs)
+                if bool(finished()):
+                    return True
+            except Exception:                                    # noqa: BLE001
+                ...
+        inner = getattr(task, '_task', None)
+        done = getattr(inner, 'done', None)
+        if callable(done):
+            try:
+                return bool(done())
+            except Exception:                                    # noqa: BLE001
+                ...
+        return False
+
+    def ensure_target_pos_task(self):
+        """取一个**可用**的 TargetPosTask；已结束 / 被 cancel 就重建 ✓
+
+        ★ 删除图表策略时旧 runner 会 ``cancel()`` 共享 TqObjs 上的任务；
+          如果不重建，重新「加到图表」复用同一个 TqObjs → ``set_target_volume``
+          直接抛「已经结束的 TargetPosTask 实例不可以再设置手数。」✗
+          若天勤单例里旧任务还没被事件循环回收，本次返回 ``None``（下一拍再建）。
+        """
+        task = getattr(self, 'TargetPosTask', None)
+        if task is not None and not self._target_pos_finished(task):
+            return task
+        old = task
+        try:
+            fresh = self._create_target_pos_task()
+        except Exception:                                        # noqa: BLE001
+            self.TargetPosTask = None
+            return None
+        if fresh is old or self._target_pos_finished(fresh):
+            # 天勤 TargetPosTaskSingleton 在旧任务真正结束前还会返回旧实例 →
+            # 置空，等旧任务回收后再重建，绝不返回已结束实例 ✓
+            self.TargetPosTask = None
+            return None
+        self.TargetPosTask = fresh
+        return fresh
 
     @property
     def tradingtime(self) -> TradingTime:

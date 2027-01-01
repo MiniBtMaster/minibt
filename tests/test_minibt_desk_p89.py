@@ -884,7 +884,8 @@ def test_indicator_styles_complete():
 def test_indicator_frontend_applies_styles():
     js = _read('indicator.ts')
     # 主图叠加线也要有线宽 / 线型（以前写死 1 + 实线 ✗）
-    assert "lineWidth: Math.min(4, Math.max(1,\n                                Number(item.lineWidth) || 1))," in js
+    assert "lineWidth: Math.min(4, Math.max(1," in js
+    assert "Number(item.lineWidth) || 1))," in js
     assert "lineStyle: Number(item.lineStyle) || 0," in js
     # 价格线 / 价格标签 / 图例开关
     assert 'priceLineVisible: item.priceLine !== false,' in js
@@ -893,7 +894,7 @@ def test_indicator_frontend_applies_styles():
     # spanstyle（水平参考线）→ LWC createPriceLine，挂在对应 pane ✓
     assert 'private _applySpans(' in js
     assert 'createPriceLine(' in js
-    assert 'this._applySpans(items);' in js
+    assert "this._runGlobalPhase('span', () => this._applySpans(items, failedKeys));" in js
     # 表格要让开指标图例行
     assert 'const legendRows = this.legendRows.size;' in js
 
@@ -1996,8 +1997,10 @@ def test_strategy_line_blank_points_trimmed():
     ind = (ROOT / 'jslib' / 'src' / 'desk' / 'indicator.ts').read_text(
         encoding='utf-8')
     # 前端同样裁首尾空点（`gapLineData`）✓
-    assert 'while (start < end && !finite(rows[start]?.[1])) start += 1;' in ind
-    assert 'while (end > start && !finite(rows[end - 1]?.[1])) end -= 1;' in ind
+    assert 'while (start < end && (!finite(rows[start]?.[1])' in ind
+    assert '|| !finiteTime(rows[start]?.[0]))) start += 1;' in ind
+    assert 'while (end > start && (!finite(rows[end - 1]?.[1])' in ind
+    assert '|| !finiteTime(rows[end - 1]?.[0]))) end -= 1;' in ind
     # ★ 中间缺口一个都不能丢：补前值 + 透明色（引擎按线段起点颜色决定画不画）✓
     assert 'color: GAP_COLOR' in ind
     # ★ 不能再“按比例丢空点”（Chandelier_Exit 缺口占 50% → 连成直线 ✗）

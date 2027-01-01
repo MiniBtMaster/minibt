@@ -70,6 +70,30 @@ def test_vp_lo_hi_uses_indicator_price_bars():
     assert item['vpLo'][-1] < item['vpHi'][-1]
 
 
+def test_vp_lo_hi_prefers_indicator_params_price_bars():
+    """VPStyle.price_bars 未设时，用指标 params.price_bars（如 StyleZoo_VP=120）✓"""
+    from minibt.desk import indicator_catalog as cat
+
+    frame = _frame(900)
+    matrix = np.zeros((len(frame), 4), dtype=float)
+    matrix[:, 0] = 1.0
+    stamps = [int(value) for value in
+              frame['datetime'].astype('int64') // 10 ** 9]
+    class _NoStylePlot:
+        category = 'vp'
+        vpstyle = None
+
+    item = cat._vp_item(['vp0', 'vp1', 'vp2', 'vp3'], matrix, stamps, frame,
+                        {'name': 'vp'}, _NoStylePlot(),
+                        'k', np, result_params={'price_bars': 120})
+    assert item is not None
+    last_lo = float(frame['low'].iloc[-120:].min())
+    last_hi = float(frame['high'].iloc[-120:].max())
+    assert abs(item['vpLo'][-1] - last_lo) < 1e-6
+    assert abs(item['vpHi'][-1] - last_hi) < 1e-6
+    assert item['vpBars'] == 120
+
+
 def test_vp_peak_price_matches_volume_window():
     """按 `vpLo/vpHi` 还原的峰值价格要落在最近成交价区间里 ✓"""
     from minibt import LocalDatas
@@ -209,7 +233,7 @@ def test_table_hover_idle_and_latest_bar_rules():
         assert 'this._markTableHover(cell);' in page
         # ★ 只有 VP（没有表格）也要起计时：十字线回调里单独起一次 ✓
         cross_body = page.split('subscribeCrosshairMove((param) => {', 1)[1]
-        cross_body = cross_body[:2600]
+        cross_body = cross_body[:5000]
         assert 'this._markTableHover(cell);' in cross_body
 
 
@@ -231,7 +255,7 @@ def test_hover_uses_nearest_row_and_keeps_follow():
     for name in ('chart-page.ts', 'local-chart-page.ts'):
         page = (DESK_TS / name).read_text(encoding='utf-8')
         # ★ 回调块里多了时间轴换算（画布 → 真实）→ 窗口放大 ✓
-        cross = page.split('subscribeCrosshairMove((param) => {', 1)[1][:2600]
+        cross = page.split('subscribeCrosshairMove((param) => {', 1)[1][:5000]
         # 只有**没有 point**（离开绘图区）才回落最新 ✓；
         # `time` 不是数字（右侧空白）→ 也用**最新**数据（不是保留旧跟随）✓
         assert 'if (!param || !param.point)' in cross

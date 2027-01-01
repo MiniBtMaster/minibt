@@ -168,7 +168,8 @@ def build_parser(include_lab: bool = True) -> argparse.ArgumentParser:
     desk.add_argument('--port', type=int, default=0,
                       help='浏览器壳端口（0=随机）')
     desk.add_argument('--theme', choices=(
-        'graphite', 'dark', 'light', 'nord', 'solarized-light', 'system'),
+        'graphite', 'dark', 'light', 'nord', 'solarized-light', 'system',
+        'custom'),
         default=None,
         help='启动主题（不指定 → 沿用上次退出时保存的应用主题）')
     desk.add_argument('--check', action='store_true',

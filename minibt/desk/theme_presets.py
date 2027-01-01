@@ -70,15 +70,21 @@ def clean_name(value: Any) -> str:
 
 
 def clean_override(raw: Any) -> dict[str, Any]:
-    """三个旋钮 + 主题 id 的归一化（脏数据一律降级成「不覆盖」）✓"""
+    """各旋钮 + 主题 id 的归一化（脏数据一律降级成「不覆盖」）✓"""
     data = raw if isinstance(raw, dict) else {}
     theme = str(data.get('theme') or '').strip()
-    return {
-        'theme': theme if theme in THEME_IDS else '',
+    out = {
+        'theme': theme if (theme in THEME_IDS or theme == 'custom') else '',
         'background': normalize_hex(data.get('background')),
         'accent': normalize_hex(data.get('accent')),
         'contrast': normalize_contrast(data.get('contrast'), 50),
     }
+    # 自定义主题的「强调色」字段（旧预设没带 → 不额外输出，保持旧结构兼容）
+    if 'surface_accent' in data or 'surface_accent_opacity' in data:
+        out['surface_accent'] = normalize_hex(data.get('surface_accent'))
+        out['surface_accent_opacity'] = normalize_contrast(
+            data.get('surface_accent_opacity'), 100)
+    return out
 
 
 def _rows() -> list[dict[str, Any]]:

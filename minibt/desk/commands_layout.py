@@ -849,7 +849,8 @@ class LayoutCommands:
                         '_kline_time', '_kline_at', '_kline_bars_len',
                         '_kline_first_time', '_kline_feed_ver',
                         '_kline_cheap_state', '_ind_bar', '_ind_at',
-                        '_ind_sig', '_ind_gen', '_book_stamp'):
+                        '_ind_sig', '_ind_gen', '_ind_cache',
+                        '_ind_full_items', '_ind_full_symbol', '_book_stamp'):
                 info.pop(key, None)
             if prev:
                 self.replay_symbols.discard(prev)

@@ -31,7 +31,7 @@
 
 <p align="center"><img src="docs/assets/desk-home.png" alt="minibt desk 오프라인 워크스페이스"></p>
 
-> 스크린샷: `minibt desk --offline` (v1.4.1, Windows, 내장 `l2609_60` 샘플 데이터).
+> 스크린샷: `minibt desk --offline` (v1.4.2, Windows, 내장 `l2609_60` 샘플 데이터).
 > 내장 CSV(`sample_btc_daily`, `sample_eth_daily`, `sample_spy_daily` 및 선물 샘플)는 모두 **합성 데모 데이터**이며 실제 시장 데이터가 아닙니다.
 
 ## 오픈 설계

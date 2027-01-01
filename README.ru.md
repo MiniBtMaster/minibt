@@ -31,7 +31,7 @@
 
 <p align="center"><img src="docs/assets/desk-home.png" alt="minibt desk офлайн-рабочее пространство"></p>
 
-> Скриншот: `minibt desk --offline` (v1.4.1, Windows, встроенные примеры `l2609_60`).
+> Скриншот: `minibt desk --offline` (v1.4.2, Windows, встроенные примеры `l2609_60`).
 > Встроенные CSV (`sample_btc_daily`, `sample_eth_daily`, `sample_spy_daily` и примеры фьючерсов) — это **синтетические демонстрационные данные**, а не реальные рыночные котировки.
 
 ## Открытый дизайн

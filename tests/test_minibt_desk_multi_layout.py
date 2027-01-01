@@ -292,7 +292,12 @@ def test_remove_local_strategy_clears_every_contract_cell(tmp_path, monkeypatch)
     assert desk._remove_local_strategy('ag2612_60') is True
     assert desk._local_strategies == {}
     assert desk._local_strategy_of == {}
-    assert {item['symbol'] for item in pushed} == {'ag2612_60', 'au2612_60'}
+    # 删策略会同时同步策略行补丁（侧栏对象页 / 策略管理联动 ✓）
+    assert {item['symbol'] for item in pushed
+            if item.get('type') == 'local_indicator'} == {
+                'ag2612_60', 'au2612_60'}
+    assert any(item.get('type') == 'strategy_manage'
+               and item.get('open') is False for item in pushed)
 
 
 def test_position_line_falls_back_to_last_price_when_avg_missing(

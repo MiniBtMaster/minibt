@@ -206,22 +206,40 @@ class ViewCommands:
             0 if item['group'] == '常用指标' else 1,
             len(str(item['label'])), str(item['label']).lower()))
 
-        # ---- ③ 合约 / 股票（全市场索引 ✓）----
+        # ---- ③ 合约 / 股票 / 加密（全市场：索引 ∪ 缓存 ∪ 全球/外汇 ∪ 当前加密合约 ✓）----
         contracts: list[dict[str, Any]] = []
         try:
             from . import symbol_index as _index
-            rows = self.symbol_index()
+            # ★ 精灵以前不触发索引刷新，索引没建好 / 没有币安数据时永远搜不到 ✗
+            #   和商品搜索一样先让后台增量建索引，再在当前全量候选里即时搜索 ✓
+            try:
+                self.refresh_symbol_index()
+            except Exception:                                    # noqa: BLE001
+                ...
+            rows = (self._search_candidates()
+                    if hasattr(self, '_search_candidates')
+                    else self.symbol_index())
             if rows:
-                found = _index.search(rows, text, '')
+                found = _index.search(rows, text, '',
+                                      limit=max(limit, 60))
                 for row in found[:limit]:
+                    symbol = str(row.get('symbol') or '')
+                    name = str(row.get('name') or '')
+                    if not name:
+                        try:
+                            name = self._name_of(symbol)
+                        except Exception:                        # noqa: BLE001
+                            name = ''
                     contracts.append({
                         'kind': 'symbol',
-                        'key': str(row.get('symbol') or ''),
-                        'symbol': str(row.get('symbol') or ''),
-                        'label': str(row.get('symbol') or ''),
-                        'name': str(row.get('name') or ''),
+                        'key': symbol,
+                        'symbol': symbol,
+                        'label': symbol,
+                        'name': name,
                         'group': str(row.get('type_label') or
                                      row.get('market') or '合约'),
+                        # ★ 主力标记（前端代码 / 名称右上角 M）✓
+                        'main': bool(row.get('main')),
                     })
         except Exception as error:                               # noqa: BLE001
             print(f'[desk] 键盘精灵：合约索引不可用 {error!r}')

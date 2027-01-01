@@ -303,6 +303,7 @@ place_order _on_place_order
 position_action _on_position_action
 quote_chips _on_quote_chips
 quote_heatmap _on_quote_heatmap
+quote_chart _on_quote_chart
 ready _on_ready
 reconnect_source _on_reconnect_source
 record_start _on_record_start
@@ -401,6 +402,7 @@ visible _on_visible
 watch_get _on_watch_get
 watch_set _on_watch_set
 web_page _on_web_page
+window_action _on_window_action
 workbench _on_workbench
 workbench_cancel _on_workbench_cancel
 workbench_close_partial _on_workbench_close_partial

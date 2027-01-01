@@ -23,7 +23,8 @@ def prefs(tmp_path, monkeypatch):
 
 def test_theme_override_keys_are_whitelisted():
     for key in ('theme_bg', 'theme_contrast', 'theme_accent',
-                'theme_accent_opacity'):
+                'theme_accent_opacity', 'theme_surface_accent',
+                'theme_surface_accent_opacity'):
         assert key in user_prefs.SETTING_KEYS, key
 
 
@@ -49,11 +50,12 @@ def test_theme_override_can_be_reset(prefs):
 
 
 def test_preset_theme_ids_untouched():
-    """5 套内置预设的 id **一个都没加**（预设仍是预设 ✓）"""
+    """5 套内置预设的 id 保持稳定；`custom` 是独立的「自定义」模式 ✓"""
     from minibt.desk.app import Desk
 
     assert set(Desk.THEME_SETTINGS) == {
-        'graphite', 'dark', 'light', 'nord', 'solarized-light', 'system'}
+        'graphite', 'dark', 'light', 'nord', 'solarized-light', 'system',
+        'custom'}
 
 
 def test_frontend_derivation_guards():

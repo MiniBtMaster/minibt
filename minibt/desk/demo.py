@@ -28,7 +28,8 @@ def main() -> int:
     parser.add_argument('--browser', action='store_true', help='浏览器壳')
     parser.add_argument('--port', type=int, default=0, help='浏览器壳端口（0=随机）')
     parser.add_argument('--theme', default=None, choices=(
-        'graphite', 'dark', 'light', 'nord', 'solarized-light', 'system'),
+        'graphite', 'dark', 'light', 'nord', 'solarized-light', 'system',
+        'custom'),
         help='不指定 → 沿用上次保存的应用主题')
     parser.add_argument('--stocks', action='store_true', help='接富途 OpenD')
     parser.add_argument('--futures', nargs=2, metavar=('USER', 'PASSWORD'),

@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from .stocks import display_symbol
@@ -906,11 +907,29 @@ class AccountView:
 
     # ------------------------------------------------------------ 一起推
     def payload(self, limit: int = 100, symbol: str = '',
-                key: str = '') -> dict[str, Any]:
+                key: str = '', tables_ttl: float = 0.0) -> dict[str, Any]:
         payload = self.summary(symbol, key)
         if not payload:
             return {'type': 'account', 'empty': True}
-        payload['tables'] = self.tables(limit, symbol, key)
+        # ★ 4 张表要 4 次 api 锁查询；周期推送（1s）允许复用短 TTL 的表格，
+        #   摘要（资金卡）仍然每次实时取（用户看到权益是新的 ✓）
+        ttl = max(0.0, float(tables_ttl or 0.0))
+        cache = getattr(self, '_tables_cache', None)
+        if cache is None:
+            cache = self._tables_cache = {}
+        cache_key = (str(symbol or ''), str(key or '').lower(), int(limit or 0))
+        entry = cache.get(cache_key) if isinstance(cache, dict) else None
+        now = time.monotonic()
+        if ttl > 0.0 and isinstance(entry, dict) \
+                and now - float(entry.get('at') or 0.0) < ttl:
+            payload['tables'] = entry.get('tables') or {}
+            payload['tables_cached'] = True
+        else:
+            tables_now = self.tables(limit, symbol, key)
+            payload['tables'] = tables_now
+            cache[cache_key] = {'at': now, 'tables': tables_now}
+            if len(cache) > 48:
+                cache.pop(next(iter(cache)), None)
         # ★ 实盘标记：持仓行右键「平 / 反 / 全」要弹二次确认（用户要求 ✓）
         try:
             payload['real'] = self.is_real(symbol, key)

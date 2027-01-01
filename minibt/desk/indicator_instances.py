@@ -2,17 +2,36 @@
 
 * ``IndicatorInstanceRegistry``：按「指标类型 + 合约 + 周期 + 代码摘要 +
   参数 + 行情窗口」共享同一份计算结果；每个页面登记 owner，关页释放，
-  无引用后延迟回收（与 ``FeedWindowRegistry`` 相同生命周期语义）；
+  无引用后延迟回收（与 ``FeedWindowRegistry`` 相同生命周期语义）；同一
+  owner 行情窗口变化时自动回收旧窗口实例，条目总量另设 LRU 上限（可用
+  环境变量 ``MINIBT_DESK_INDICATOR_INSTANCES`` 调整，默认 128）；
 * ``IndicatorJobRegistry``：登记后台指标计算任务，记录排队 / 运行 / 进度 /
   取消 / 完成状态，供前端展示进度、取消与排队位置。
 """
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
+
+
+#: 指标实例缓存条目上限。实时行情每次价格变动都会产生新的「行情窗口」，
+#: 若不封顶，旧窗口结果（每份都是整段指标序列）会随 tick 无限累积。
+#: 可用环境变量 ``MINIBT_DESK_INDICATOR_INSTANCES`` 调整（默认 128）。
+def _default_max_entries() -> int:
+    raw = str(os.environ.get('MINIBT_DESK_INDICATOR_INSTANCES') or '').strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except Exception:                                        # noqa: BLE001
+            ...
+    return 128
+
+
+DEFAULT_MAX_ENTRIES = _default_max_entries()
 
 
 def _json_key(value: Any) -> str:
@@ -63,8 +82,10 @@ class IndicatorInstanceRegistry:
     """指标结果实例共享 + owner 引用计数（线程安全）✓"""
 
     def __init__(self, release_delay: float = 5.0,
-                 clock: Callable[[], float] | None = None) -> None:
+                 clock: Callable[[], float] | None = None,
+                 max_entries: int = DEFAULT_MAX_ENTRIES) -> None:
         self.release_delay = max(0.0, float(release_delay))
+        self.max_entries = max(1, int(max_entries or DEFAULT_MAX_ENTRIES))
         self._clock = clock or time.monotonic
         self._lock = threading.RLock()
         self._entries: dict[tuple, _InstanceEntry] = {}
@@ -94,6 +115,7 @@ class IndicatorInstanceRegistry:
                 entry.release_at = None
                 entry.hits += 1
                 self._cancel_timer(key)
+                self._supersede_owner_windows_locked(who, key)
                 return entry.value, {
                     'key': key, 'shared': True, 'cache_hit': True,
                     'hits': entry.hits, 'refs': len(entry.refs),
@@ -111,6 +133,8 @@ class IndicatorInstanceRegistry:
             entry.release_at = None
             entry.misses += 1
             self._cancel_timer(key)
+            self._supersede_owner_windows_locked(who, key)
+            self._evict_locked()
             return value, {
                 'key': key, 'shared': False, 'cache_hit': False,
                 'hits': entry.hits, 'refs': len(entry.refs),
@@ -136,6 +160,7 @@ class IndicatorInstanceRegistry:
             entry.release_at = None
             entry.hits += 1
             self._cancel_timer(key)
+            self._supersede_owner_windows_locked(who, key)
             return True
 
     def store(self, owner: str, key: tuple, value: Any) -> Any:
@@ -143,9 +168,11 @@ class IndicatorInstanceRegistry:
         who = str(owner or 'anonymous')
         with self._lock:
             entry = self._entries.get(key)
+            is_new = False
             if entry is None:
                 entry = _InstanceEntry(key=key, value=value)
                 self._entries[key] = entry
+                is_new = True
             else:
                 value = entry.value
             entry.refs.add(who)
@@ -153,6 +180,9 @@ class IndicatorInstanceRegistry:
             entry.release_at = None
             entry.misses += 1
             self._cancel_timer(key)
+            self._supersede_owner_windows_locked(who, key)
+            if is_new:
+                self._evict_locked()
             return value
 
     def release(self, owner: str, key: tuple) -> bool:
@@ -195,6 +225,47 @@ class IndicatorInstanceRegistry:
                     entry.refs.discard(who)
                 removed += len(matched)
                 self._maybe_schedule_release_locked(entry)
+        return removed
+
+    def _supersede_owner_windows_locked(self, owner: str, key: tuple) -> int:
+        """同一 owner 的同一指标换了行情窗口后，解除旧窗口引用并回收。
+
+        实时行情每个 tick 都会让 ``close`` 变化 → ``window`` 变化；旧窗口
+        结果对当前 owner 已无用，若继续保留引用会随 tick 无限堆积（每条都是
+        一整段指标数据）。其它 owner 仍在引用时只摘掉本 owner，不删条目。
+        """
+        if not owner or len(key) < 6:
+            return 0
+        identity = key[:5]
+        removed = 0
+        for other_key, entry in list(self._entries.items()):
+            if other_key == key or other_key[:5] != identity:
+                continue
+            if owner not in entry.refs:
+                continue
+            entry.refs.discard(owner)
+            removed += 1
+            if not entry.refs:
+                # 旧窗口已无人使用：立即释放（调用方已拿到自己的结果副本）
+                self._drop_locked(other_key)
+            else:
+                entry.release_at = None
+                self._cancel_timer(other_key)
+        return removed
+
+    def _evict_locked(self) -> int:
+        """超过 `max_entries` 时按「无引用优先 + 最久没用」淘汰 ✓"""
+        if len(self._entries) <= self.max_entries:
+            return 0
+        rows = sorted(
+            self._entries.items(),
+            key=lambda item: (len(item[1].refs) > 0, item[1].last_used))
+        removed = 0
+        for key, _entry in rows:
+            if len(self._entries) <= self.max_entries:
+                break
+            if self._drop_locked(key):
+                removed += 1
         return removed
 
     def invalidate_kind(self, kind: str = '', symbol: str = '') -> int:
@@ -347,6 +418,7 @@ class IndicatorInstanceRegistry:
             total = hits + misses
             return {
                 'entries': entries,
+                'max_entries': self.max_entries,
                 'refs': refs,
                 'hits': hits,
                 'misses': misses,

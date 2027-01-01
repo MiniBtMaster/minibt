@@ -34,7 +34,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from . import symbols as _symbols
-from .feeds import BaseFeed, transform_ohlc_frame
+from .feeds import BaseFeed, desk_print, transform_ohlc_frame
 from .rate_limit import RequestGate
 
 #: desk 代码前缀（全球品种一律 `GLOBAL.<短码>` ✓）
@@ -1021,7 +1021,7 @@ class GlobalFeed(BaseFeed):
             except Exception as error:                           # noqa: BLE001
                 with self._lock:
                     self._status.update({'ok': False, 'error': repr(error)})
-                print(f'[desk] 全球行情后台异常：{error!r}', flush=True)
+                desk_print(f'[desk] 全球行情后台异常：{error!r}')
             self._wake.wait(0.5)
             self._wake.clear()
 
@@ -1486,7 +1486,9 @@ class GlobalFeed(BaseFeed):
         if key in self._warned:
             return
         self._warned.add(key)
-        print(f'[desk] {text}', flush=True)
+        if self._closed:
+            return
+        desk_print(f'[desk] {text}')
 
     def close(self) -> None:
         self._closed = True

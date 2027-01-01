@@ -74,7 +74,11 @@ def declared_charts(cls) -> list[Any]:
 
 
 def to_strategy_frame(frame) -> pd.DataFrame:
-    """图表帧 → 策略帧（`datetime` + OHLCV ✓）"""
+    """图表帧 → 策略帧（`datetime` + OHLCV ✓）
+
+    热路径优化：行情帧通常已经是 `datetime64` + `RangeIndex`，不再每拍做
+    整列 `pd.to_datetime` / `reset_index`（3000 根约省 1~2ms）✓
+    """
     if frame is None:
         raise StrategyRunError('没有可用的 K 线数据')
     out = frame.copy()
@@ -86,13 +90,25 @@ def to_strategy_frame(frame) -> pd.DataFrame:
             raise StrategyRunError('图表数据缺少 time/datetime 列')
         out['datetime'] = pd.to_datetime(out['time'])
     else:
-        out['datetime'] = pd.to_datetime(out['datetime'])
+        column = out['datetime']
+        try:
+            already = bool(pd.api.types.is_datetime64_any_dtype(column))
+        except Exception:                                        # noqa: BLE001
+            already = False
+        if not already:
+            out['datetime'] = pd.to_datetime(column)
+    if isinstance(out.index, pd.RangeIndex) and out.index.start == 0 \
+            and out.index.step == 1:
+        return out
     return out.reset_index(drop=True)
 
 
 def fill_all_fields(frame: pd.DataFrame,
                     base: pd.DataFrame) -> pd.DataFrame:
     """补齐 minibt KLine 需要的列（含合约字段，从 `base` 广播 ✓）"""
+    # 全列已齐（行情帧最常见）→ 一次定位 + 一次 copy，避免 copy 两遍 ✓
+    if all(col in frame.columns for col in _ALL_FIELDS):
+        return frame.loc[:, _ALL_FIELDS].copy()
     out = frame.copy()
     for col in _ALL_FIELDS:
         if col in out.columns:
@@ -153,10 +169,39 @@ def _refresh_klinesetting(kline) -> None:
         try:
             time_values = obj.datetime
             setattr(setting, 'current_time', time_values)  # noqa
-            setattr(setting, 'current_datetime',  # noqa
-                    time_values.dt.strftime('%Y-%m-%d %H:%M:%S').values)
+            # ★ 同根 K 线内时间列不变：复用上次格式化好的字符串数组，
+            #   不要每拍对 3000~6000 行 strftime（实测 3.7~7.3ms）✓
+            stamp_key = None
+            try:
+                stamp_key = (len(time_values), str(time_values.iloc[0]),
+                             str(time_values.iloc[-1]))
+            except Exception:                                    # noqa: BLE001
+                stamp_key = None
+            cached = getattr(kline, '_klinesetting_datetime_cache', None)
+            if (isinstance(cached, dict) and stamp_key is not None
+                    and cached.get('key') == stamp_key
+                    and cached.get('values') is not None):
+                datetime_values = cached.get('values')
+            else:
+                datetime_values = time_values.dt.strftime(
+                    '%Y-%m-%d %H:%M:%S').values
+                try:
+                    setattr(kline, '_klinesetting_datetime_cache', {
+                        'key': stamp_key, 'values': datetime_values})
+                except Exception:                                # noqa: BLE001
+                    ...
+            setattr(setting, 'current_datetime', datetime_values)  # noqa
         except Exception:                                        # noqa
             pass
+    except Exception:                                            # noqa
+        pass
+    # ★ Broker.length 是创建 KLine 时拍下的旧长度；框架新增 K 线后
+    #   `Broker.update()` 的 `if self.btindex < self.length` 会把成交整笔丢掉
+    #   → next 下的单永远不成交 / 不建仓 / 不挂止损 ✗（用户 2026-12-29）
+    try:
+        broker = getattr(kline, '_broker', None)
+        if broker is not None and hasattr(broker, 'length'):
+            broker.length = int(len(obj))
     except Exception:                                            # noqa
         pass
 
@@ -192,11 +237,14 @@ class StrategyRunner:
     def __init__(self, cls, params=None, symbol: str = '',
                  cycle: int = 60, *, live: bool = False,
                  api=None, account=None, fetch_frame=None,
-                 account_provider=None):
+                 account_provider=None, overlay: bool = False):
         self.cls = cls
         self.params = dict(params or {})
         self.symbol = symbol
         self.cycle = int(cycle or 60)
+        #: 只读叠加（= 指标化策略）：只算 __init__ 指标 / 画线，**绝不跑 next**、
+        #: 不碰账户与下单；可安全放后台线程 ✓
+        self.overlay = bool(overlay)
         #: 实时图表 + 天勤已连接时：策略走实盘/模拟盘分支（真下单）
         self.live = bool(live and api is not None)
         self.api = api
@@ -219,6 +267,181 @@ class StrategyRunner:
         self._kline_symbols_cache: list[str] = []
         #: 同一根 K 线内 next 只在 close 变化时运行（频率模式 ✓）
         self._last_logic_close: Any = None
+        #: 后台显示计算（Phase B）：StrategyRunner 自己持有线程，单任务 +
+        #: 最新帧覆盖（latest-wins）；交易/实盘分支绝不进后台线程 ✓
+        self._live_worker_thread: Optional[Any] = None
+        self._live_worker_cond: Optional[Any] = None
+        self._live_worker_pending: Any = None
+        self._live_worker_seq = 0
+        self._live_worker_skipped = 0
+
+    def _kline_content_sig(self) -> tuple | None:
+        """首条策略 K 线的数据指纹（判断 prepare 后首拍是否同一帧）✓
+
+        用于跳过 ``prepare()`` 已做过的那次 ``_strategy_init`` 重复初始化；
+        若 prepare 到首拍之间已有新 K 线 / 数据变化，则仍会正常重跑
+        ``__init__``，保证指标不落后。
+        """
+        try:
+            kline = (getattr(self, '_klines', None) or [None])[0]
+            frame = (getattr(kline, 'pandas_object', None)
+                     if kline is not None else None)
+            if frame is None or not len(frame):
+                return None
+            first = frame.iloc[0]
+            last = frame.iloc[-1]
+            values = []
+            for name in ('open', 'high', 'low', 'close', 'volume'):
+                try:
+                    number = float(last.get(name))
+                except (TypeError, ValueError):
+                    number = None
+                values.append(round(number, 6)
+                              if number is not None and number == number else None)
+            def _stamp(value) -> str:
+                try:
+                    return pd.Timestamp(value).strftime('%Y-%m-%d %H:%M:%S')
+                except Exception:                                # noqa: BLE001
+                    return str(value)
+            return (len(frame), _stamp(first.get('datetime')),
+                    _stamp(last.get('datetime')), *values)
+        except Exception:                                        # noqa: BLE001
+            return None
+
+    # ------------------------------------------------------ 后台显示计算
+    def _ensure_live_worker(self) -> None:
+        if self._live_worker_thread is not None \
+                and self._live_worker_thread.is_alive():
+            return
+        import threading as _threading
+        if self._live_worker_cond is None:
+            self._live_worker_cond = _threading.Condition()
+
+        def loop() -> None:
+            while not getattr(self, '_disposed', False):
+                with self._live_worker_cond:
+                    while (self._live_worker_pending is None
+                           and not getattr(self, '_disposed', False)):
+                        self._live_worker_cond.wait(timeout=0.5)
+                    if getattr(self, '_disposed', False):
+                        return
+                    item = self._live_worker_pending
+                    self._live_worker_pending = None
+                if item is None:
+                    continue
+                seq, frames, on_done = item
+                outcome: dict[str, Any]
+                try:
+                    ok = self.advance(frames)
+                    if not ok:
+                        outcome = {
+                            'ok': False, 'error': self.error,
+                            'traceback': self.traceback, 'seq': seq,
+                        }
+                    else:
+                        from . import strategy_overlay as _overlay
+                        result = _overlay.collect_chart_model(
+                            self, None, self.cls)
+                        outcome = {
+                            'ok': True, 'result': result, 'seq': seq,
+                        }
+                except Exception as error:                       # noqa: BLE001
+                    outcome = {
+                        'ok': False,
+                        'error': f'{type(error).__name__}: {error}',
+                        'traceback': traceback.format_exc(),
+                        'seq': seq,
+                    }
+                if getattr(self, '_disposed', False):
+                    return
+                if callable(on_done):
+                    try:
+                        on_done(outcome)
+                    except Exception:                            # noqa: BLE001
+                        ...
+            return
+
+        self._live_worker_thread = _threading.Thread(
+            target=loop, name=f'desk-strategy-{self.symbol or "strategy"}',
+            daemon=True)
+        self._live_worker_thread.start()
+
+    def submit_live_update(self, frames, on_done=None):
+        """后台推进一拍 + 提取 ChartModel；返回请求序号（失败返回 0）✓
+
+        * **单任务 + 最新帧覆盖**：工作线程还在算上一拍时，新请求只保留
+          最新一份待处理帧；旧请求结果照常回调但带旧 seq，调用方按
+          generation/seq 丢弃即可；
+        * ``live=True``（真下单）返回 0 → 调用方继续在主线程串行推进，
+          保证交易指令不跨线程并发 ✓。
+        """
+        if self.live or getattr(self, '_disposed', False):
+            return 0
+        self._ensure_live_worker()
+        self._live_worker_seq += 1
+        seq = self._live_worker_seq
+        with self._live_worker_cond:
+            if self._live_worker_pending is not None:
+                self._live_worker_skipped += 1
+            self._live_worker_pending = (seq, frames, on_done)
+            self._live_worker_cond.notify()
+        return seq
+
+    def dispose(self) -> None:
+        """替换旧 runner 前尽量取消 live TargetPosTask（避免旧任务残留）✓
+
+        只做安全清理；策略对象 / KLine 其它状态保留由调用方引用释放。
+        """
+        if getattr(self, '_disposed', False):
+            return
+        self._disposed = True
+        try:
+            cond = self._live_worker_cond
+            if cond is not None:
+                with cond:
+                    self._live_worker_pending = None
+                    cond.notify_all()
+        except Exception:                                        # noqa: BLE001
+            ...
+        seen: set[int] = set()
+        for kline in list(getattr(self, '_klines', None) or []):
+            tqobjs = getattr(kline, '_tqobjs', None) or {}
+            try:
+                items = list(tqobjs.values())
+            except Exception:                                    # noqa: BLE001
+                items = []
+            for tqobj in items:
+                if id(tqobj) in seen:
+                    continue
+                seen.add(id(tqobj))
+                task = getattr(tqobj, 'TargetPosTask', None)
+                cancel = getattr(task, 'cancel', None)
+                if callable(cancel):
+                    try:
+                        cancel()
+                    except Exception:                            # noqa: BLE001
+                        ...
+                    try:
+                        # 天勤 `cancel()` 后 `_task` 要等事件循环回收才 done；
+                        # 先打标记，`ensure_target_pos_task()` 才不会把单例里
+                        # 这个已取消实例又当成可用任务返回 ✓
+                        task._minibt_canceled = True
+                    except Exception:                            # noqa: BLE001
+                        ...
+                # ★ 关键：清掉共享 TqObjs 上的已结束任务。KLine 的 `_tqobjs`
+                #   指向全局 `Base._tqobjs[symbol]`；只 cancel 不清掉的话，
+                #   删除策略后再「加到图表」会复用这个已结束实例 →
+                #   「已经结束的 TargetPosTask 实例不可以再设置手数。」✗
+                try:
+                    if getattr(tqobj, 'TargetPosTask', None) is task:
+                        tqobj.TargetPosTask = None
+                except Exception:                                # noqa: BLE001
+                    ...
+        try:
+            self.orders = []
+            self.targets = []
+        except Exception:                                        # noqa: BLE001
+            ...
 
     # ---------------------------------------------------------- 准备
     def prepare(self, frames, seed_kline: bool = False):
@@ -242,6 +465,21 @@ class StrategyRunner:
         self._frames = frame_list
         self._frame = frame_list[0]
         self.declared = declared_charts(self.cls)
+        # ★ 运行时 params 覆盖：不修改用户策略类本身（避免影响其它页 / 回测），
+        #   用一个临时子类携带合并后的 params 再实例化 ✓
+        target_cls = self.cls
+        if self.params:
+            try:
+                base = getattr(self.cls, 'params', None)
+                merged = dict(base) if isinstance(base, dict) else {}
+                merged.update(self.params)
+                target_cls = type(self.cls)(
+                    self.cls.__name__, (self.cls,),
+                    {'__module__': getattr(self.cls, '__module__', ''),
+                     'params': merged})
+            except Exception:                                    # noqa: BLE001
+                target_cls = self.cls
+        self.runtime_cls = target_cls
         # ★ **多合约（写法 2）**：策略在 `__init__` 里就写
         #   `self.klines1.close.sma(...)` → 实例化**之前**必须先有 K 线数据，
         #   否则 `self.klines1` 是 None → `'NoneType' has no attribute close` ✗
@@ -276,7 +514,7 @@ class StrategyRunner:
                 })
             if pre_seeds:
                 from ..utils import KLinesSet
-                strategy = self.cls.__new__(self.cls)
+                strategy = target_cls.__new__(target_cls)
                 dataset = KLinesSet()
                 for position, kline in enumerate(pre_seeds):
                     key = (self._symbols[position]
@@ -284,9 +522,9 @@ class StrategyRunner:
                     dataset[str(key or position)] = kline
                 strategy._btklinedataset = dataset   # ★ 用户 __init__ 前注入 ✓
                 strategy.__dict__['_kline_cache'] = pre_seeds[0]
-                self.cls.__init__(strategy, **kwargs)
+                target_cls.__init__(strategy, **kwargs)
             else:
-                strategy = self.cls(**kwargs)
+                strategy = target_cls(**kwargs)
         except Exception as error:
             raise StrategyRunError(
                 f'策略实例化失败：{type(error).__name__}: {error}') from error
@@ -581,6 +819,13 @@ class StrategyRunner:
             raise StrategyRunError(
                 '策略没有 K 线数据（既没 get_kline，也没能注入默认 K 线）')
         self.kline = self._klines[0]
+        if self.live:
+            # ★ desk 行情泵线程已经在持续 wait_update；策略下单只投递
+            #   TargetPosTask，绝不能在主线程里同步等成交（会阻塞界面）✓
+            try:
+                strategy._nonblocking_live_orders = True
+            except Exception:                                    # noqa: BLE001
+                ...
         try:
             strategy._btindex = _safe_btindex(self._klines)
         except Exception:                                        # noqa
@@ -601,10 +846,34 @@ class StrategyRunner:
         # `_strategy_init()` 已在 prepare 里跑过；advance 不要再跑一次
         # （用户日志里 `进入init` 出现两次就是这个原因）
         self._inited = True
+        # `prepare()` 已经执行过一次 `_strategy_init()`；首拍 advance 若仍是
+        # 同一帧（没有新 K 线 / 数据变化）→ 跳过重复 __init__，避免加载时
+        # 连续打印两次「进入init」。同根 K 线后续更新仍按原逻辑重跑 __init__ ✓
+        self._prepared_init_sig = self._kline_content_sig()
+        self._skip_next_advance_init = self._prepared_init_sig is not None
         self.strategy = strategy
         return strategy
 
     # ---------------------------------------------------------- 每拍
+    def _refresh_plot_datas(self) -> None:
+        """重跑 `__init__` 后刷新 `_plot_datas` 缓存（图表线 / 信号才会更新）✓"""
+        strategy = getattr(self, 'strategy', None)
+        if strategy is None:
+            return
+        try:
+            strategy._get_plot_datas()
+        except Exception:                                        # noqa: BLE001
+            ...
+        # ★ `_get_plot_datas` 会把 kline 的 `stop_lines` 也塞进指标数据集；
+        #   图表提取 `_stop_overlays()` 已经直接画它（并过滤空 target_price）→
+        #   不从数据集摘掉会多出一条全 NaN 的 indicator target_price / 重复线 ✗
+        try:
+            dataset = getattr(strategy, '_btindicatordataset', None)
+            if dataset is not None and 'stop_lines' in dataset:
+                del dataset['stop_lines']
+        except Exception:                                        # noqa: BLE001
+            ...
+
     def _sync_klines(self, frames) -> None:
         """把 `frames` 灌进策略的 K 线（`advance` / `replay` 共用 ✓）
 
@@ -901,6 +1170,13 @@ class StrategyRunner:
             #   P1-3 增量原型：显式开启时先试尾部增量，不支持自动回退全量 ✓
             try:
                 updated = False
+                skip_init = False
+                if getattr(self, '_skip_next_advance_init', False):
+                    self._skip_next_advance_init = False
+                    prev_sig = getattr(self, '_prepared_init_sig', None)
+                    skip_init = bool(prev_sig is not None
+                                     and self._kline_content_sig() == prev_sig)
+                    self._prepared_init_sig = None
                 try:
                     from ..strategy.incremental import (
                         incremental_enabled, refresh_indicators_incremental)
@@ -912,15 +1188,29 @@ class StrategyRunner:
                             self.strategy, window=window)
                 except Exception:                                # noqa: BLE001
                     updated = False
-                if not updated:
+                if not updated and not skip_init:
                     self.strategy._strategy_init()
             finally:
                 self._inited = True
+            # ★ 指标对象已重建，但 `_plot_datas` 还是 prepare 时那份旧数组 →
+            #   图表永远显示初始那一刻的均线（用户 2026-12-29 实测 ✗）
+            self._refresh_plot_datas()
             self.strategy._is_live_trading = was_live
             self.strategy._in_next_context = True
+            if self.overlay:
+                # 只读叠加：不跑 next / 不经账户 / 不更新止损线（纯指标化）✓
+                try:
+                    self.strategy._btindex = _safe_btindex(self._klines)
+                except Exception:                                # noqa: BLE001
+                    ...
+                return True
             # ★ 实时图表：初始化完成后、进入 next 前再确保一次（用户要求）✓
             if self.live:
                 self.strategy._is_live_trading = True
+                try:
+                    self.strategy._nonblocking_live_orders = True
+                except Exception:                                # noqa: BLE001
+                    ...
             # ★ `__init__`（指标计算）已经跑过，下面只决定**是否 / 在哪根**
             #   运行逻辑 `next`：
             #   * run_next=False → 只算指标；
@@ -970,6 +1260,19 @@ class StrategyRunner:
                 self.strategy._is_live_trading = True
             self.strategy.step()
             self._update_stops()
+            # ★ 回测模式：KLine.buy/sell 只是挂单，必须 update_history() 才会
+            #   成交 / 建立持仓 / 注册止损 / 写交易历史（以前图表策略只下单不
+            #   成交，position 永远 0 → next 每次信号都重复开仓、图上没有任何
+            #   成交标记 / 止损线 ✗）
+            if not self.live:
+                try:
+                    account = getattr(self.strategy, '_account', None)
+                    if account is not None and hasattr(account, 'update_history'):
+                        account.update_history()
+                except Exception:                                # noqa: BLE001
+                    ...
+            # ★ 止损线 / 信号箭头也在 step/stop/history 里更新 → 再刷 plot_datas ✓
+            self._refresh_plot_datas()
             # 跑完恢复到最新一根（下一拍 _strategy_init / collect 用 ✓）
             try:
                 self.strategy._btindex = int(last_index)
@@ -1014,6 +1317,11 @@ class StrategyRunner:
                     try:
                         self.strategy.step()
                         self._update_stops()
+                        if not self.live:
+                            account = getattr(self.strategy, '_account', None)
+                            if account is not None and hasattr(
+                                    account, 'update_history'):
+                                account.update_history()
                     except Exception as step_error:          # noqa
                         if not self.error:
                             self.error = (f'第 {index} 根：'
@@ -1022,6 +1330,7 @@ class StrategyRunner:
                         continue
             finally:
                 self.strategy._is_live_trading = was_live
+            self._refresh_plot_datas()
             return True
         except Exception as error:                               # noqa
             self.error = f'{type(error).__name__}: {error}'

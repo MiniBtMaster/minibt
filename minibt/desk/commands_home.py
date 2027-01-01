@@ -424,12 +424,16 @@ class HomeCommands:
 
 
     def home_payload(self, *, full: bool = True, symbols=None,
-                     with_events: bool = True) -> dict[str, Any]:
+                     with_events: bool = True,
+                     light: bool = False) -> dict[str, Any]:
         """首页补丁：连接状态 + 指数 + 自选 + 信号 + 账户 ✓
 
         ``with_events=False``：不拉事件日历（每 2 秒的 `home_update` 用）——
         日历只在打开 / 切回首页、点刷新时更新，这样滚动位置也不会被
         周期性重绘顶回顶部（用户 2026-11-24 实测 ✗）。
+
+        ``light=True``：首页**不可见**（看盘页右侧自选还需要价格）→ 只用
+        已有报价缓存拼自选行，跳过全球面板 / 信号 / 账户 / 行情重拉 ✓
         """
         markets = self.market_map()
         if symbols is not None:
@@ -438,6 +442,18 @@ class HomeCommands:
                                    full=False)
             return {'type': 'home_symbols', 'rows': rows}
         source, index_pairs, watch_pairs = self._home_pairs()
+        if light:
+            watchlist = []
+            if self._home_extra:
+                extra_pairs = [(symbol, '')
+                               for symbol in self._online_symbols(
+                                   self._home_extra, check_local=True)[:200]]
+                if extra_pairs:
+                    watchlist = self._home_rows(
+                        extra_pairs, full=False, refresh=False)
+            return {'type': 'home', 'markets': markets,
+                    'source': source, 'watchlist': watchlist,
+                    'indices': [], 'empty': False}
         if not source:
             payload = {'type': 'home', 'markets': markets, 'empty': True,
                        'indices': [], 'watchlist': [], 'signals': [],
@@ -609,7 +625,10 @@ class HomeCommands:
                 ...
         # ★ 不拉 events：事件日历一天只变一次，只在打开 / 切回首页、点 ⟳
         #   刷新时通过 `home_calendar` 更新（用户 2026-11-24 要求 ✓）
-        payload = self.home_payload(full=False, with_events=False)
+        # ★ 看盘页（首页不可见）只需要右侧自选的价格 → light 模式只读缓存，
+        #   不再每 2 秒重建 global / signals / account ✓
+        payload = self.home_payload(
+            full=False, with_events=False, light=not self._home_active)
         payload['type'] = 'home_update'
         self.push(payload)
 

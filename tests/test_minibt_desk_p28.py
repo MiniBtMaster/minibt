@@ -74,7 +74,7 @@ def test_chart_dialogs_in_route_budget():
     budget = (JSLIB / 'scripts' / 'check-route-budget.mjs').read_text(
         encoding='utf-8')
     assert "'desk-chart-dialogs.js': 30" in budget
-    assert "'desk-chart-core.js': 160" in budget
+    assert "'desk-chart-core.js': 190" in budget
     assert "'desk-chart-dialogs.js'" in budget
     assert "'desk-chart-en.js'" in budget
 

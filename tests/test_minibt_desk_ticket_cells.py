@@ -290,7 +290,8 @@ def test_layout_sync_stores_per_cell_cycles():
 def test_cell_bars_use_own_cycle():
     """每拍补格 2..N 的 K 线要用**那一格自己的**周期 ✓"""
     app = legacy_app_source()
-    body = app.split('def _push_cell_bars', 1)[1].split('def ', 1)[0]
+    body = app.split('def _push_cell_bars(self', 1)[1].split(
+        'def _push_cell_bars_pages', 1)[0]
     assert "cycles = [int(item or 0) for item in (layout_all.get('cycles') or [])]" \
         in body
     assert 'feed.klines(cell_symbol, cell_cycle,' in body
@@ -439,7 +440,7 @@ def test_index_batches_local_only_skips_network():
     # 兜底只在**没有 api**（测试桩 / 特殊源）时允许，真实 tqsdk 绝不联网 ✓
     assert "getattr(futures, 'api', None) is None" in text
     app = legacy_app_source()
-    assert '_index.batches(self.feeds, local_only=True)' in app
+    assert '_index.batches(lambda: self.feeds, local_only=True)' in app
 
 
 def test_index_step_waits_for_idle_and_has_budget():
@@ -1357,11 +1358,17 @@ def test_relogin_failure_keeps_old_connection(monkeypatch):
     assert desk._account_fp == ('u1', '', '')        # 指纹没变 ✓
 
 
-def test_login_dialog_switch_confirm_and_hint():
+def test_login_dialog_switch_skips_second_confirm():
+    """登录框点登录即直接切换 / 重新订阅，不再被隐藏的二次确认卡住 ✓"""
     app = _read('jslib/src/desk/app.ts')
     assert "'切换 / 重新登录期货账户…'" in app
-    assert '将断开当前账户并重新订阅，确认？' in app
+    assert '将断开当前账户并重新订阅，确认？' not in app
     assert "(values as Record<string, unknown>).switch = true;" in app
+    # 登录 onSubmit 里不再调用 uiConfirm
+    start = app.index('onSubmit: (target, values) => {')
+    end = app.index('onTest:', start)
+    assert 'uiConfirm(' not in app[start:end]
+    assert 'proceed();' in app[start:end]
     dialog = _read('jslib/src/desk/login-dialog.ts')
     assert '已连接时再登录 = 切换账户' in dialog
 

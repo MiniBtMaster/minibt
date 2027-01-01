@@ -78,6 +78,20 @@ class TradeCommands:
         if error:
             self.push_log(f'二级报价面板：{error}', 'warning')
             return
+        # ★ 记录右侧二级报价面板是否打开（按规范页）：只有打开时看盘
+        #   推送才带同步阻塞的分笔 `get_tick_serial`（默认不带 ✓）
+        visible = getattr(self, '_book_panel_visible', None)
+        if not isinstance(visible, set):
+            visible = self._book_panel_visible = set()
+        targets = {page} if page else set()
+        if page.startswith('chart:') and '~' in page:
+            targets.add(page.split('~', 1)[0])
+        if on:
+            visible.update(targets)
+        else:
+            visible.difference_update(targets)
+        if payload.get('silent'):
+            return
         self.push_log(f'二级报价面板已{"显示" if on else "隐藏"}'
                       f'（{page or "当前页"}）', 'info')
 
@@ -697,6 +711,38 @@ class TradeCommands:
         return changed
 
 
+    @staticmethod
+    def _push_cache_enabled() -> bool:
+        """周期推送的短 TTL 缓存（生产默认开，测试默认关/可显式打开）✓"""
+        raw = str(os.environ.get('MINIBT_DESK_PUSH_CACHE') or '').strip()
+        if raw:
+            return raw.lower() not in ('0', 'false', 'off', 'no')
+        return not os.environ.get('PYTEST_CURRENT_TEST')
+
+    def _cached_position_for_push(self, symbol: str, feed=None,
+                                  ttl: float = 1.0) -> dict[str, Any]:
+        """推送用持仓：同一合约 1s 内复用上次结果，避免每拍都查 get_position ✓
+
+        直接调用 `position_payload()`（按钮 / 测试）仍实时查询；只有周期
+        推送（看盘每拍、多格每秒）走这里，结果最多旧 1 秒。交易 / 切账户
+        的 `invalidate_orders_cache()` 会顺带清掉它。
+        """
+        if not self._push_cache_enabled():
+            return self.position_payload(symbol, feed)
+        now = time.monotonic()
+        cache = getattr(self, '_position_push_cache', None)
+        if not isinstance(cache, dict):
+            cache = self._position_push_cache = {}
+        key = (str(symbol or ''), id(feed))
+        hit = cache.get(key)
+        if isinstance(hit, tuple) and now - hit[0] < max(0.0, float(ttl)):
+            return dict(hit[1] or {})
+        payload = self.position_payload(symbol, feed)
+        cache[key] = (now, dict(payload or {}))
+        if len(cache) > 96:
+            cache.pop(next(iter(cache)), None)
+        return payload
+
     def position_payload(self, symbol: str, feed=None) -> dict[str, Any]:
         """持仓线数据（多/空手数 + 均价 + 浮盈）✓"""
         # ★ 回放中始终用**本地模拟账户**的持仓，不能被快期模拟的 0 仓顶掉 ✗
@@ -1065,7 +1111,7 @@ class TradeCommands:
                 cache = self._orders_cache = {}
             cache_key = (id(view), symbol, key, page, cell)
             hit = cache.get(cache_key)
-            if hit is not None and now - hit[0] < 0.45:
+            if hit is not None and now - hit[0] < 1.0:
                 return list(hit[1])
             try:
                 items = list(view.pending_orders(symbol, key))
@@ -1352,17 +1398,18 @@ class TradeCommands:
         return asks, bids
 
     def _push_cell_trade(self, symbol: str, index: int, cell_symbol: str,
-                         feed, push_trade: bool) -> None:
+                         feed, push_trade: bool, page: str = '') -> None:
         """第 2..N 格的持仓线 / 挂单线（1 秒节流，数据未变也保持旧行为）✓"""
         if not push_trade or not cell_symbol:
             return
         if symbol in getattr(self, 'replay_symbols', set()):
             return
+        page_key = str(page or f'chart:{symbol}')
         try:
-            position = self.position_payload(cell_symbol, feed)
+            position = self._cached_position_for_push(cell_symbol, feed)
             position['cell_symbol'] = cell_symbol
             position['cell'] = index
-            self.push({**position, **self._page_tag(f'chart:{symbol}')})
+            self.push({**position, **self._page_tag(page_key)})
         except Exception:                                    # noqa: BLE001
             ...
         try:
@@ -1373,7 +1420,7 @@ class TradeCommands:
             #   → 成交 / 撤单后的空推送被丢掉，挂单线**留在图上** ✗
             orders['cell_symbol'] = cell_symbol
             orders['cell'] = index
-            self.push({**orders, **self._page_tag(f'chart:{symbol}')})
+            self.push({**orders, **self._page_tag(page_key)})
         except Exception:                                    # noqa: BLE001
             ...
 
@@ -1384,7 +1431,14 @@ class TradeCommands:
         前端 `setCellIndicators()` / `layer.applyLast()` 已支持任意格增量；
         策略格仍整推（策略线 / 策略名变化走完整补丁）✓
         """
+        if 'overlays' in payload:
+            # 本格完整补丁已包含最新只读叠加 → 清掉本拍延迟叠加载荷 ✓
+            info.pop('_overlay_pending_push', None)
         if str(payload.get('strategy') or ''):
+            # 本格完整补丁已带最新策略线 → 消费掉本拍暂存的策略格补丁 ✓
+            pending_cells = info.get('_cell_strategy_pending')
+            if isinstance(pending_cells, dict):
+                pending_cells.pop(int(index), None)
             (info.get('_cell_full_items') or {}).pop(int(index), None)
             self.push(payload)
             return
@@ -1453,6 +1507,14 @@ class TradeCommands:
 
     def invalidate_orders_cache(self, symbol: str = '') -> None:
         """下单 / 撤单 / 切账户后清掉挂单缓存（立刻能读到新委托 ✓）"""
+        pos_cache = getattr(self, '_position_push_cache', None)
+        if isinstance(pos_cache, dict):
+            if not symbol:
+                pos_cache.clear()
+            else:
+                for key in list(pos_cache):
+                    if key and key[0] == symbol:
+                        pos_cache.pop(key, None)
         cache = getattr(self, '_orders_cache', None)
         if not cache:
             return

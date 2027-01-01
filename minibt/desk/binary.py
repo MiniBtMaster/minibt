@@ -3,7 +3,8 @@
 K 线（``bars``）/ 指标序列（``items[*].data``）/ 回放帧（``replay`` 的
 ``bars / cells / indicators``）以前都塞进 JSON 字符串，10k 根 K 线约
 888 KB → 前端 ``JSON.parse`` + 对象分配要 20 ms 左右。这里把数值数组抽成
-``Float64Array`` 连续块：
+``Float64Array`` 连续块（蜡烛型指标的 ``[time, [o,h,l,c]]`` 走 ``candles``
+五元组，不能按普通 ``pairs`` 编码成 ``[time, null]``）：
 
 帧格式（小端）::
 
@@ -65,7 +66,15 @@ def _collect_specs(value, path: tuple, specs: list,
             if (key == 'data' and isinstance(item, list)
                     and len(item) >= min_points
                     and isinstance(item[0], (list, tuple))):
-                specs.append((path + (key,), 'pairs', item))
+                # ★ 蜡烛型指标 data 是 `[time, [open, high, low, close]]`；
+                #   按 pairs 写会把第二列 list 当数字 → NaN/null（用户实测
+                #   StyleZoo_Candle 全是 `--` 且图上一根蜡烛都没有 ✗）。
+                nested = any(
+                    isinstance(row, (list, tuple)) and len(row) > 1
+                    and isinstance(row[1], (list, tuple))
+                    for row in item[:8])
+                specs.append((path + (key,),
+                              'candles' if nested else 'pairs', item))
                 continue
             if (key == 'vpMatrix' and isinstance(item, list) and item
                     and isinstance(item[0], (list, tuple))):
@@ -163,6 +172,20 @@ def _encode_patch_data(patch: dict[str, Any], *, min_bars: int,
         elif shape == 'series':
             values = [_number(value) for value in rows]
             blob = {'path': list(path), 'shape': 'series',
+                    'count': len(rows), 'fields': None}
+        elif shape == 'candles':
+            values = []
+            for row in rows:
+                try:
+                    first = row[0]
+                    ohlc = row[1] if isinstance(row[1], (list, tuple)) else ()
+                except Exception:                                # noqa: BLE001
+                    first, ohlc = None, ()
+                values.append(_number(first))
+                for index in range(4):
+                    values.append(_number(
+                        ohlc[index] if index < len(ohlc) else None))
+            blob = {'path': list(path), 'shape': 'candles',
                     'count': len(rows), 'fields': None}
         else:
             values = []
@@ -332,6 +355,17 @@ def _restore_blobs(patch: dict[str, Any], blobs, frame: bytes,
                       if total else [])
             offset += total * 8
             _set_path(patch, list(blob.get('path') or []), values)
+        elif shape == 'candles':
+            total = count * 5
+            raw = bytes(frame[offset:offset + total * 8])
+            values = (list(struct.unpack('<%dd' % total, raw))
+                      if total else [])
+            offset += total * 8
+            rows = [[values[index * 5],
+                     [values[index * 5 + 1], values[index * 5 + 2],
+                      values[index * 5 + 3], values[index * 5 + 4]]]
+                    for index in range(count)]
+            _set_path(patch, list(blob.get('path') or []), rows)
     return offset
 
 

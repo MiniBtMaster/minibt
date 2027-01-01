@@ -217,7 +217,8 @@ def test_info_symbol_accepts_period_and_cycle():
 def test_symbol_page_light_theme_and_formatting():
     page = _read('symbol-info.ts')
     # 浅色主题：DataGrid 的表头 / 悬停 / 斑马线都要给（否则仍是深色 ✗）
-    for token in ("headerBackground: '#f2f4f7'", "headerText: '#3a4250'",
+    for token in ("headerBackground: this._surfaceAccentBg('#f2f4f7')",
+                  "headerText: '#3a4250'",
                   "rowHover: '#eef2f7'", "gridLine: 'rgba(0,0,0,0.06)'"):
         assert token in page, token
     # 开 / 高 / 低 / 昨收保留 2 位小数；成交量 / 持仓量整数

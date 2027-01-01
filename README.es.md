@@ -31,7 +31,7 @@ Datos de mercado, gráficos, backtesting, Strategy Lab y un AI Agent auditable e
 
 <p align="center"><img src="docs/assets/desk-home.png" alt="minibt desk espacio de trabajo sin conexión"></p>
 
-> Captura: `minibt desk --offline` (v1.4.1, Windows, datos de ejemplo `l2609_60` incluidos).
+> Captura: `minibt desk --offline` (v1.4.2, Windows, datos de ejemplo `l2609_60` incluidos).
 > Los CSV incluidos (`sample_btc_daily`, `sample_eth_daily`, `sample_spy_daily` y los ejemplos de futuros) son todos **datos sintéticos de demostración**, no datos reales de mercado.
 
 ## Diseño abierto

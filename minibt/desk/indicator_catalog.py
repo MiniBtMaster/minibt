@@ -1471,7 +1471,8 @@ def _cap_vp_matrix(matrix, limit: int = MAX_VP_BINS):
         return matrix, cols
 
 
-def _vp_item(columns, matrix, stamps, frame, item, plotinfo, key, np):
+def _vp_item(columns, matrix, stamps, frame, item, plotinfo, key, np,
+             result_params=None, axis_values=None, mixed=False):
     """成交量分布（Volume Profile）→ `shapeRows` 里的**横向矩形条** ✓
 
     minibt 的约定（`RollingVolumeProfile` / `VPStyle`）：
@@ -1512,32 +1513,61 @@ def _vp_item(columns, matrix, stamps, frame, item, plotinfo, key, np):
     #   `price_bars=500`）。这里以前 `or 120` → 矩阵按 500 根分档、绘图却按
     #   120 根还原档位价格 → 分布被压扁、整体挤在价格区间下半部分 ✗
     #   （用户实测 2026-11-03：VP 柱体跑到了十字线下方）
-    price_bars = style.get('price_bars') or 500
+    # ★ 优先级：`VPStyle.price_bars` 显式配置 → 指标自身 `params.price_bars`
+    #   （`StyleZoo_VP` 默认 120）→ 500（RollingVolumeProfile 默认）。
+    #   以前只看 VPStyle / 500 → StyleZoo_VP 的矩阵按 120 根分档、绘图按
+    #   500 根还原档位价格 → 分布被压扁/错位（用户 2026-12-28 实测 ✗）。
+    price_bars = style.get('price_bars')
+    if not price_bars:
+        try:
+            params_map = result_params
+            if params_map is not None:
+                price_bars = params_map.get('price_bars')
+        except Exception:                                        # noqa: BLE001
+            price_bars = None
+    price_bars = price_bars or 500
     try:
         price_bars = int(price_bars)
     except (TypeError, ValueError):
         price_bars = 500
     rows = int(matrix.shape[0])
     row = rows - 1                      # 最后一根（`shapeRows` 用它 ✓）
-    try:
-        import numpy as _np
-        lows = frame['low'].to_numpy(dtype=float)
-        highs = frame['high'].to_numpy(dtype=float)
-    except Exception:                                            # noqa: BLE001
-        lows = highs = None
-    if lows is None or not len(lows):
-        return None
-    # `frame` 可能比矩阵短（只取末尾一段）→ 按末尾对齐 ✓
-    offset = max(0, len(lows) - rows)
-    roll = 0 if (price_bars <= 0 or price_bars >= len(lows)) else price_bars
     lo_arr: list[float] = []
     hi_arr: list[float] = []
     try:
-        for index in range(rows):
-            position = offset + index
-            start = 0 if not roll else max(0, position - roll + 1)
-            lo_arr.append(float(_np.nanmin(lows[start:position + 1])))
-            hi_arr.append(float(_np.nanmax(highs[start:position + 1])))
+        import numpy as _np
+        if axis_values is not None:
+            # ★ 自定义纵轴（如 MACD 柱体 VP）：档区取该列最近 price_bars 根
+            #   的 min/max，而不是 K 线的 low/high 价格区间 ✓
+            axis = _np.asarray(axis_values, dtype=float)
+            if axis.ndim != 1 or not len(axis):
+                return None
+            offset = max(0, len(axis) - rows)
+            roll = 0 if (price_bars <= 0 or price_bars >= len(axis)) else price_bars
+            for index in range(rows):
+                position = offset + index
+                start = 0 if not roll else max(0, position - roll + 1)
+                window = axis[start:position + 1]
+                window = window[_np.isfinite(window)]
+                if not len(window):
+                    lo_arr.append(float('nan'))
+                    hi_arr.append(float('nan'))
+                    continue
+                lo_arr.append(float(window.min()))
+                hi_arr.append(float(window.max()))
+        else:
+            lows = frame['low'].to_numpy(dtype=float)
+            highs = frame['high'].to_numpy(dtype=float)
+            if not len(lows):
+                return None
+            # `frame` 可能比矩阵短（只取末尾一段）→ 按末尾对齐 ✓
+            offset = max(0, len(lows) - rows)
+            roll = 0 if (price_bars <= 0 or price_bars >= len(lows)) else price_bars
+            for index in range(rows):
+                position = offset + index
+                start = 0 if not roll else max(0, position - roll + 1)
+                lo_arr.append(float(_np.nanmin(lows[start:position + 1])))
+                hi_arr.append(float(_np.nanmax(highs[start:position + 1])))
     except Exception:                                            # noqa: BLE001
         return None
     lo = lo_arr[-1] if lo_arr else None
@@ -1609,12 +1639,18 @@ def _vp_item(columns, matrix, stamps, frame, item, plotinfo, key, np):
     #   前端要画"**鼠标所在那根**的分布"（minibt `_vp_interactive` 同款 ✓），
     #   只发最后一行是做不到的 ✗
     _lo_arr, _hi_arr = lo_arr, hi_arr
+    vp_overlay = bool(_per_line(
+        getattr(plotinfo, 'overlap', None),
+        names[0] if names else 'vp0', 0, bool(item.get('overlap'))))
+    pane_name = str(item.get('name') or key)
+    base_label = str(item.get('name') or key)
     return {
         'key': f'{key}:vp',
-        'label': str(item.get('name') or key),
+        'label': f'{base_label}.vp' if mixed else base_label,
         'kind': 'vp',            # ★ 前端特殊处理：贴**可视范围右边缘** ✓
-        'overlay': True,               # 叠在主图右侧 ✓
-        'pane': '',
+        'overlay': vp_overlay,         # True = 叠主图；False = 叠同指标副图 ✓
+        'pane': '' if vp_overlay else pane_name,
+        'source': key,
         'color': bar_color,
         'data': [],
         'markers': [],
@@ -1754,15 +1790,51 @@ def _to_items(key: str, item: dict, result, stamps: list[int], np,
     candle = _candle_item(columns, matrix, stamps, item, plotinfo, key, np)
     if candle is not None:
         return [candle]
-    # ★ **成交量分布**（`category='vp'` / `vp0..vpN` 列）→ 横向直方图（画在柱上）
-    vp = _vp_item(columns, matrix, stamps, frame, item, plotinfo, key, np)
-    if vp is not None:
-        return [vp]
+    # ★ **成交量分布**（`category='vp'` / `vp0..vpN` 列）→ 横向直方图。
+    #   带其它指标列（如 MACD 的 dif/dea/hist + vp0..vpN）时拆开：
+    #   普通列照常出线/柱，VP 列额外生成一个 `kind='vp'` 项（可叠在副图）。
+    vp_item = None
+    vp_indices: set[int] = set()
+    lower_cols = [str(col).strip().lower() for col in columns]
+    vp_cols = [idx for idx, name in enumerate(lower_cols)
+               if name.startswith('vp')]
+    if (not vp_cols and columns
+            and str(getattr(plotinfo, 'category', '') or '').strip().lower() == 'vp'):
+        vp_cols = list(range(matrix.shape[1]))
+    if len(vp_cols) >= 2:
+        vp_set = set(vp_cols)
+        non_vp_cols = [i for i in range(matrix.shape[1]) if i not in vp_set]
+        vp_indices = vp_set
+        axis_values = None
+        try:
+            from ..utils import vp_style_values
+            probe_style = vp_style_values(getattr(plotinfo, 'vpstyle', None))
+            axis_name = str(probe_style.get('axis_column') or '').strip().lower()
+            if axis_name:
+                for col_index, col_name in enumerate(lower_cols):
+                    if col_name == axis_name:
+                        axis_values = matrix[:, col_index]
+                        break
+        except Exception:                                        # noqa: BLE001
+            axis_values = None
+        vp_columns = [columns[i] for i in vp_cols] if columns else []
+        vp = _vp_item(vp_columns, matrix[:, vp_cols], stamps, frame, item,
+                      plotinfo, key, np,
+                      result_params=getattr(result, 'params', None),
+                      axis_values=axis_values, mixed=bool(non_vp_cols))
+        if vp is not None:
+            vp_item = vp
+            if not non_vp_cols:
+                return [vp]
+        elif not non_vp_cols:
+            return []
     pane_name = str(item.get('name') or key)
     rows = matrix.shape[0]
     offset = max(0, len(stamps) - rows)                # 尾部对齐 ✓
     out: list[dict[str, Any]] = []
     series_by_name: dict[str, list[list]] = {}
+    column_indices = [i for i in range(matrix.shape[1])
+                      if i not in vp_indices]
     # `isplot=False` 的列是**纯数据列**、不画 ✓；但有的指标（AutoChartPatterns
     # 这类只在 `signalstyle` 里画图形的）**所有列**都是 False —— 那时一根线都
     # 不画等于「点了没反应」✗，所以全 False 时退回「都画」✓
@@ -1773,9 +1845,10 @@ def _to_items(key: str, item: dict, result, stamps: list[int], np,
             lines[index] if index < len(lines) else label)
         plot_flags.append(_per_line(getattr(plotinfo, 'isplot', None),
                                     style_name, index, True) is not False)
-    if not any(plot_flags):
-        plot_flags = [True] * matrix.shape[1]
-    for index in range(matrix.shape[1]):
+    if column_indices and not any(plot_flags[i] for i in column_indices):
+        for index in column_indices:
+            plot_flags[index] = True
+    for index in column_indices:
         label = columns[index] if index < len(columns) else item['name']
         # `PlotInfo` 的线名和列名可能差一个 `_` 前缀（`line_filed` = `_xxx` ✓）
         style_name = label if label in lines else (
@@ -1878,6 +1951,9 @@ def _to_items(key: str, item: dict, result, stamps: list[int], np,
             out.append(hist)
             continue
         out.append({**base, 'kind': 'line', 'data': trimmed})
+    # VP 项放在普通线后面（同一指标的线 + 副图 VP 可以同时存在 ✓）
+    if vp_item is not None:
+        out.append(vp_item)
     # ---- `bandstyle`：两条线之间填充 ✓
     for band in _iter_styles(getattr(plotinfo, 'bandstyle', None)):
         lower = str(_style_of(band, 'lower', 'lower_line') or '')
@@ -2207,13 +2283,32 @@ def _stamps(frame) -> list[int]:
 
 
 # ---------------------------------------------------------------- 缓存
+def _cache_stamp_matches(cached: Any, stamp: str) -> bool:
+    """缓存戳是否兼容当前 schema / 源码指纹 ✓
+
+    `schema_stamp()` 形如 `<minibt版本>|schema<n>|源码指纹|库定义|...`。
+    只升级 patch 版本号时，目录结构与指标源码都没变（源码指纹已经覆盖
+    指标库 / 本文件改动）→ 不应该让旧缓存整份作废并重反射 1798 项
+    （用户 2026-12-28：1.4.2 升级后第一次加 pta_ha 在 worker 里重建
+    目录 + 首次 scipy 导入，等了很久才出图 ✗）。
+    因此：版本号前缀可以不同，`|` 后面的结构 / 指纹必须完全一致 ✓。
+    """
+    old = str(cached or '')
+    if old == str(stamp or ''):
+        return True
+    if '|' not in old or '|' not in str(stamp or ''):
+        return False
+    return old.split('|', 1)[1] == str(stamp).split('|', 1)[1]
+
+
 def _read_cache(stamp: str) -> Optional[list[dict]]:  # noqa: UP045
     try:
         with open(CACHE_FILE, encoding='utf-8') as handle:
             data = json.load(handle)
     except Exception:                                            # noqa: BLE001
         return None
-    if not isinstance(data, dict) or data.get('version') != stamp:
+    if not isinstance(data, dict) or not _cache_stamp_matches(
+            data.get('version'), stamp):
         return None
     items = data.get('items')
     return items if isinstance(items, list) and items else None

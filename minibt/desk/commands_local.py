@@ -184,6 +184,7 @@ class LocalDataCommands:
         """
         from . import indicator_catalog as _cat
         from .app import _attach_indicator_params, _CacheHit
+        from .feeds import desk_print
 
         keys = [str(item.get('key')) for item in custom]
         params = {str(item.get('key')): (item.get('params') or {})
@@ -199,6 +200,15 @@ class LocalDataCommands:
             transform = ''
         signature = json.dumps([keys, params, transform], sort_keys=True,
                                ensure_ascii=False, default=str)
+        # ★ 同一格同一批指标已经在算 → 不再起第二个线程 / 第二个任务
+        #   （用户 2026-12-28：实时图表通过键盘精灵加载 pta_ha 时右下角
+        #   出现 2 个「完整指标库 · 0/1 · 开始计算」，两个都在重复等）
+        busy = info.get('_custom_busy')
+        if not isinstance(busy, dict):
+            busy = info['_custom_busy'] = {}
+        busy_key = 'cell0'
+        if busy.get(busy_key) == signature:
+            return
         generation = int(info.get('_ind_gen') or 0) + 1
         info['_ind_gen'] = generation
         info['_ind_sig'] = signature
@@ -214,6 +224,7 @@ class LocalDataCommands:
              state.get('params') or {})
             for state in missing_states
         ]
+        busy[busy_key] = signature
 
         failed: dict[str, str] = {}
         # ★ P0-1：重计算放子进程（不抢 GUI 的 GIL）；被 monkeypatch 时走线程
@@ -236,135 +247,418 @@ class LocalDataCommands:
         def work():
             cancelled = False
             error_text = ''
-            total_missing = len(entry_pairs)
-            if job_registry is not None:
-                job_registry.start(job_id)
-                job_registry.progress(
-                    job_id, 0, max(1, total_missing),
-                    '缓存命中' if not total_missing else '开始计算')
-                self._push_indicator_jobs()
+            items: list = []
+            job_finished = False
             try:
-                if not total_missing:
-                    raise _CacheHit([])
-                cached = self._ind_cache_lookup(cache_key) if cache_key else None
-                if cached is not None:
-                    raw_cached = list(cached.get('items') or [])
-                    failed.update(cached.get('errors') or {})
-                    items = [item for item in raw_cached if any(
-                        self._indicator_item_matches(
-                            item, st.get('base') or '',
-                            st.get('uid') or '')
-                        for st in missing_states)]
-                    worker = None
-                    raise _CacheHit(items)
-                items = []
-                worker = (self._compute_worker_client()
-                          if offload else None)
-                if worker is not None:
-                    entries = [
-                        {'key': base, 'uid': uid, 'params': entry_params}
-                        for base, uid, entry_params in entry_pairs]
-                    try:
-                        result = self._worker_frame_call(
-                            worker, 'catalog_compute', snapshot,
-                            {'entries': entries,
-                             'limit': max(600, len(snapshot)),
-                             'cache_file': str(getattr(_cat, 'CACHE_FILE', '')
-                                               or '')},
-                            frame_key=str(frame_key or f'catalog:{symbol}'),
-                            timeout=180.0)
-                        items = list((result or {}).get('items') or [])
-                        failed.update((result or {}).get('errors') or {})
-                        if job_registry is not None:
-                            job_registry.progress(
-                                job_id, total_missing, max(1, total_missing),
-                                'worker 完成')
-                    except Exception as worker_error:            # noqa: BLE001
-                        print('[desk] 完整指标 worker 失败，降级进程内：'
-                              f'{worker_error!r}')
+                total_missing = len(entry_pairs)
+                if job_registry is not None:
+                    job_registry.start(job_id)
+                    job_registry.progress(
+                        job_id, 0, max(1, total_missing),
+                        '缓存命中' if not total_missing else '开始计算')
+                    self._push_indicator_jobs()
+                try:
+                    if not total_missing:
+                        raise _CacheHit([])
+                    cached = (self._ind_cache_lookup(cache_key)
+                              if cache_key else None)
+                    if cached is not None:
+                        raw_cached = list(cached.get('items') or [])
+                        failed.update(cached.get('errors') or {})
+                        items = [item for item in raw_cached if any(
+                            self._indicator_item_matches(
+                                item, st.get('base') or '',
+                                st.get('uid') or '')
+                            for st in missing_states)]
                         worker = None
-                if worker is None:
-                    for index, (base, uid, entry_params) in enumerate(
-                            entry_pairs):
-                        if job_registry is not None and \
-                                job_registry.is_cancelled(job_id):
-                            cancelled = True
-                            break
+                        raise _CacheHit(items)
+                    items = []
+                    worker = (self._compute_worker_client()
+                              if offload else None)
+                    if worker is not None:
+                        entries = [
+                            {'key': base, 'uid': uid, 'params': entry_params}
+                            for base, uid, entry_params in entry_pairs]
                         try:
-                            part = _cat.compute(
-                                snapshot, [base], {base: entry_params},
-                                limit=max(600, len(snapshot)), errors=failed)
-                        except Exception as error:               # noqa: BLE001
-                            failed.setdefault(str(base),
-                                              f'{type(error).__name__}: {error}')
-                            continue
-                        finally:
+                            result = self._worker_frame_call(
+                                worker, 'catalog_compute', snapshot,
+                                {'entries': entries,
+                                 'limit': max(600, len(snapshot)),
+                                 'cache_file': str(
+                                     getattr(_cat, 'CACHE_FILE', '') or '')},
+                                frame_key=str(frame_key
+                                              or f'catalog:{symbol}'),
+                                timeout=180.0)
+                            items = list((result or {}).get('items') or [])
+                            failed.update((result or {}).get('errors') or {})
                             if job_registry is not None:
                                 job_registry.progress(
-                                    job_id, index + 1,
-                                    max(1, total_missing),
-                                    str(base or ''))
-                                self._push_indicator_jobs(force=False)
-                        for item in part or []:
-                            if uid:
-                                item = dict(item)
-                                item['key'] = f"{item.get('key')}#{uid}"
-                                item['uid'] = uid
-                            items.append(item)
-            except _CacheHit as hit:
-                items = hit.items
-            except Exception as error:                           # noqa: BLE001
-                print(f'[desk] 完整指标计算失败：{error!r}')
-                error_text = f'{type(error).__name__}: {error}'
-                items = []
-            if not cancelled:
-                items = self._finish_indicator_instances(
-                    states, items, inst_registry, inst_owner)
-            if job_registry is not None:
-                if cancelled or job_registry.is_cancelled(job_id):
-                    job_registry.finish(job_id, 'cancelled')
+                                    job_id, total_missing,
+                                    max(1, total_missing), 'worker 完成')
+                        except Exception as worker_error:        # noqa: BLE001
+                            desk_print('[desk] 完整指标 worker 失败，'
+                                       f'降级进程内：{worker_error!r}')
+                            worker = None
+                    if worker is None:
+                        for index, (base, uid, entry_params) in enumerate(
+                                entry_pairs):
+                            if job_registry is not None and \
+                                    job_registry.is_cancelled(job_id):
+                                cancelled = True
+                                break
+                            try:
+                                part = _cat.compute(
+                                    snapshot, [base], {base: entry_params},
+                                    limit=max(600, len(snapshot)),
+                                    errors=failed)
+                            except Exception as error:           # noqa: BLE001
+                                failed.setdefault(
+                                    str(base),
+                                    f'{type(error).__name__}: {error}')
+                                continue
+                            finally:
+                                if job_registry is not None:
+                                    job_registry.progress(
+                                        job_id, index + 1,
+                                        max(1, total_missing),
+                                        str(base or ''))
+                                    self._push_indicator_jobs(force=False)
+                            for item in part or []:
+                                if uid:
+                                    item = dict(item)
+                                    item['key'] = (
+                                        f"{item.get('key')}#{uid}")
+                                    item['uid'] = uid
+                                items.append(item)
+                except _CacheHit as hit:
+                    items = hit.items
+                except Exception as error:                       # noqa: BLE001
+                    desk_print(f'[desk] 完整指标计算失败：{error!r}')
+                    error_text = f'{type(error).__name__}: {error}'
+                    items = []
+                if not cancelled:
+                    items = self._finish_indicator_instances(
+                        states, items, inst_registry, inst_owner)
+                if job_registry is not None:
+                    if cancelled or job_registry.is_cancelled(job_id):
+                        job_registry.finish(job_id, 'cancelled')
+                    else:
+                        job_registry.finish(
+                            job_id, 'error' if error_text else 'done',
+                            error_text)
+                    job_finished = True
+                    self._push_indicator_jobs()
+                if cancelled:
+                    return
+                if cache_key and not failed:
+                    self._ind_cache_store(cache_key, items, failed)
+                if info.get('_ind_sig') != signature:
+                    return                # 期间又改了指标 → 丢掉这批 ✓
+                if not self._info_is_active(info):
+                    return                # 页面已关闭 / 重建 → 不再推幽灵补丁 ✓
+                if failed:
+                    self._drop_failed_indicators(symbol, info, failed)
+                if errors is not None:
+                    errors.update(failed)
+                merged = dict(payload)
+                async_items = {'items': items}
+                _attach_indicator_params(async_items, custom)
+                # ★ 策略可能在算的过程中才加上（P66）：这里**重新读一次**，
+                #   否则这份旧快照会把策略的线和策略名一起冲掉 ✗
+                latest = self.tabs.get(symbol) or {}
+                strategy_items = list(latest.get('strategy_items') or [])
+                strategy_name = (latest.get('strategy') or {}).get('name', '')
+                merged['items'] = strategy_items + list(
+                    payload.get('items') or []) + list(
+                        async_items['items'] or [])
+                # ★ 后台算完了就不再是 pending：否则 `_push_indicator` 永远
+                #   不更新全量基线 → 每秒整份 6×3000 点重推 + 前端 apply 卡死 ✗
+                merged['pending'] = False
+                merged.pop('pending_keys', None)
+                _attach_indicator_errors(merged, failed, custom)
+                if strategy_name:
+                    merged['strategy'] = strategy_name
                 else:
-                    job_registry.finish(
-                        job_id, 'error' if error_text else 'done',
-                        error_text)
+                    merged.pop('strategy', None)
+                try:
+                    info['_ind_cache'] = {
+                        'sig': self._indicator_sig(
+                            info.get('indicators') or []),
+                        'time': self._frame_stamp(snapshot),
+                        'first': self._frame_first_stamp(snapshot),
+                        'length': len(snapshot),
+                        'close': float(snapshot['close'].iloc[-1]),
+                        'cycle': int(info.get('cycle') or 0),
+                        'items': list(merged.get('items') or []),
+                    }
+                except Exception:                            # noqa: BLE001
+                    ...
+                # ★ 后台全量算完 → 只变最后几根时压成 `mode='last'`（不闪 ✓）
+                self._push_indicator(merged, info)
+            except Exception as outer_error:                     # noqa: BLE001
+                if not error_text:
+                    error_text = (f'{type(outer_error).__name__}: '
+                                  f'{outer_error}')
+                desk_print(f'[desk] 完整指标后台线程异常：{outer_error!r}')
+            finally:
+                # ★ 任何异常（包括 _finish_indicator_instances 抛错）都必须
+                #   结束任务 + 释放 busy，否则右下角「指标计算」永远卡在 0/1 ✗
+                if job_registry is not None and not job_finished:
+                    try:
+                        if cancelled or job_registry.is_cancelled(job_id):
+                            job_registry.finish(job_id, 'cancelled')
+                        else:
+                            job_registry.finish(
+                                job_id, 'error' if error_text else 'done',
+                                error_text)
+                        self._push_indicator_jobs()
+                    except Exception:                            # noqa: BLE001
+                        ...
+                busy_now = info.get('_custom_busy')
+                if isinstance(busy_now, dict) and \
+                        busy_now.get(busy_key) == signature:
+                    busy_now.pop(busy_key, None)
+
+        try:
+            threading.Thread(target=work, daemon=True,
+                             name=f'desk-ind-{symbol}').start()
+        except Exception as error:                               # noqa: BLE001
+            busy_now = info.get('_custom_busy')
+            if isinstance(busy_now, dict) and \
+                    busy_now.get(busy_key) == signature:
+                busy_now.pop(busy_key, None)
+            if job_registry is not None:
+                job_registry.finish(job_id, 'error', repr(error))
                 self._push_indicator_jobs()
-            if cancelled:
-                return
-            if cache_key and not failed:
-                self._ind_cache_store(cache_key, items, failed)
-            if info.get('_ind_sig') != signature:
-                return                    # 期间又改了指标 → 丢掉这批 ✓
-            if failed:
-                self._drop_failed_indicators(symbol, info, failed)
-            if errors is not None:
-                errors.update(failed)
-            merged = dict(payload)
-            async_items = {'items': items}
-            _attach_indicator_params(async_items, custom)
-            # ★ 策略可能在算的过程中才加上（P66）：这里**重新读一次**，
-            #   否则这份旧快照会把策略的线和策略名一起冲掉 ✗
-            latest = self.tabs.get(symbol) or {}
-            strategy_items = list(latest.get('strategy_items') or [])
-            strategy_name = (latest.get('strategy') or {}).get('name', '')
-            merged['items'] = strategy_items + list(
-                payload.get('items') or []) + list(async_items['items'] or [])
-            _attach_indicator_errors(merged, failed, custom)
-            if strategy_name:
-                merged['strategy'] = strategy_name
-            else:
-                merged.pop('strategy', None)
-            # ★ 后台全量算完 → 只变最后几根时压成 `mode='last'`（不闪 ✓）
-            self._push_indicator(merged, info)
+            raise
 
-        threading.Thread(target=work, daemon=True,
-                         name=f'desk-ind-{symbol}').start()
+    def _info_is_active(self, info) -> bool:
+        """该页 / tab 状态对象是否仍挂在 Desk 上（关页 / 重建后后台结果丢弃）✓"""
+        if not isinstance(info, dict):
+            return False
+        try:
+            if any(value is info
+                   for value in (getattr(self, 'tabs', None) or {}).values()):
+                return True
+        except Exception:                                        # noqa: BLE001
+            ...
+        try:
+            if any(value is info for value in
+                   (getattr(self, '_page_infos', None) or {}).values()):
+                return True
+        except Exception:                                        # noqa: BLE001
+            ...
+        return False
 
+    @staticmethod
+    def _builtin_async_enabled() -> bool:
+        """内置指标 stale-while-refresh 是否启用（生产默认开，测试默认关）✓"""
+        raw = str(os.environ.get('MINIBT_DESK_BUILTIN_ASYNC') or '').strip()
+        if raw:
+            return raw.lower() not in ('0', 'false', 'off', 'no')
+        return not os.environ.get('PYTEST_CURRENT_TEST')
+
+    @staticmethod
+    def _builtin_first_async_enabled() -> bool:
+        """内置指标首次 miss 是否也走后台（生产默认开，测试默认关）✓
+
+        首次计算仍要在 worker 里算几百 ms；放到后台后主线程先返回
+        ``pending``，结果由 ``_drain_builtin_results`` 唤醒下一拍补推，
+        添加指标 / 首屏恢复不再阻塞主线程。
+        """
+        raw_async = str(os.environ.get('MINIBT_DESK_BUILTIN_ASYNC') or '').strip()
+        if raw_async:
+            if raw_async.lower() in ('0', 'false', 'off', 'no'):
+                return False
+        elif os.environ.get('PYTEST_CURRENT_TEST'):
+            return False
+        raw = str(os.environ.get('MINIBT_DESK_BUILTIN_FIRST_ASYNC')
+                  or '').strip()
+        if raw:
+            return raw.lower() not in ('0', 'false', 'off', 'no')
+        return not os.environ.get('PYTEST_CURRENT_TEST')
+
+    @staticmethod
+    def _builtin_copy_payload(payload) -> dict[str, Any]:
+        source = dict(payload) if isinstance(payload, dict) else {}
+        items = source.get('items')
+        if isinstance(items, list):
+            source['items'] = [dict(item) if isinstance(item, dict) else item
+                               for item in items]
+        return source
+
+    @staticmethod
+    def _builtin_frame_sig(frame):
+        """内置指标缓存签（含最后一根 OHLCV，KDJ 需要 high/low）✓"""
+        if frame is None:
+            return None
+        try:
+            if len(frame) == 0:
+                return (0,)
+            stamps = frame['datetime']
+            values = [int(getattr(stamps.iloc[0], 'value', stamps.iloc[0])),
+                      int(getattr(stamps.iloc[-1], 'value', stamps.iloc[-1]))]
+            for column in ('open', 'high', 'low', 'close', 'volume'):
+                try:
+                    values.append(round(float(frame[column].iloc[-1]), 6))
+                except Exception:                                # noqa: BLE001
+                    values.append(None)
+            return (len(frame), *values)
+        except Exception:                                        # noqa: BLE001
+            try:
+                return (len(frame),)
+            except Exception:                                    # noqa: BLE001
+                return None
+
+    @staticmethod
+    def _builtin_bar_key(sig):
+        """内置指标缓存签的前 3 项 =（长度, 首时间, 尾时间）→ 哪一根 K 线 ✓"""
+        if isinstance(sig, tuple) and len(sig) >= 3:
+            return sig[:3]
+        return None
+
+    def _builtin_cache_get(self, key, sig):
+        cache = getattr(self, '_builtin_async_cache', None)
+        if not isinstance(cache, dict):
+            return None
+        entry = cache.get(key)
+        if not isinstance(entry, dict) or entry.get('sig') != sig:
+            return None
+        return entry
+
+    def _builtin_cache_store(self, key, sig, result) -> None:
+        if not key or not isinstance(result, dict):
+            return
+        if not result.get('ok', True):
+            return
+        cache = getattr(self, '_builtin_async_cache', None)
+        if not isinstance(cache, dict):
+            cache = self._builtin_async_cache = {}
+        cache[key] = {
+            'sig': sig,
+            # ★ 记录「哪一根 K 线」（长度 + 首尾时间戳）：
+            #   同一根 K 线内报价跳动 → 允许返回旧值（stale-while-refresh）；
+            #   新 K 线 / 跨根滑动 → 旧值会少最新一根（前端 MACD 落后一根，
+            #   压缩时间轴下还会让指标 / K 线错位）。这种必须算新值 ✓
+            'bar': self._builtin_bar_key(sig),
+            'result': {
+                'ok': True,
+                'payload': self._builtin_copy_payload(
+                    result.get('payload') or {}),
+                'errors': dict(result.get('errors') or {}),
+            },
+        }
+        while len(cache) > 96:
+            cache.pop(next(iter(cache)), None)
+
+    def _builtin_schedule_refresh(self, client, worker_key, cache_key, sig,
+                                  symbol, frame, missing, limit, tail_rows,
+                                  owner_info=None, owner_cell=None) -> bool:
+        """后台刷新内置指标缓存（不阻塞主线程；完成由主线程 drain ✓）"""
+        if client is None or not cache_key:
+            return False
+        inflight = getattr(self, '_builtin_async_inflight', None)
+        if not isinstance(inflight, dict):
+            inflight = self._builtin_async_inflight = {}
+        current = inflight.get(cache_key)
+        if current is not None and current.get('sig') == sig:
+            return True
+        token = (sig, time.monotonic())
+        inflight[cache_key] = {'sig': sig, 'token': token}
+
+        base_args = {'symbol': str(symbol or ''), 'selected': missing,
+                     'limit': int(limit or 600)}
+        if tail_rows > 0:
+            base_args['tail_rows'] = int(tail_rows)
+
+        def done(result, error):
+            try:
+                state = inflight.get(cache_key)
+                if isinstance(state, dict) and state.get('token') != token:
+                    return            # 已有更新的请求 → 旧结果丢弃 ✓
+                if error is None and isinstance(result, dict):
+                    if result.get('cache_miss'):
+                        try:
+                            self._invalidate_frame_state(worker_key)
+                        except Exception:                    # noqa: BLE001
+                            ...
+                        return
+                    if result.get('ok', True):
+                        self._builtin_cache_store(cache_key, sig, result)
+                inflight.pop(cache_key, None)
+                if error is None and isinstance(result, dict)                         and result.get('ok', True) and isinstance(
+                            owner_info, dict):
+                    queue = getattr(self, '_builtin_async_done', None)
+                    lock = getattr(self, '_builtin_async_lock', None)
+                    if isinstance(queue, list):
+                        item = (cache_key, owner_info, owner_cell)
+                        if lock is not None:
+                            with lock:
+                                queue.append(item)
+                        else:
+                            queue.append(item)
+            except Exception:                                # noqa: BLE001
+                ...
+
+        try:
+            self._worker_frame_call_async(
+                client, 'indicator_compute', frame, base_args,
+                frame_key=worker_key, on_done=done)
+            return True
+        except Exception:                                    # noqa: BLE001
+            inflight.pop(cache_key, None)
+            return False
+
+    def _drain_builtin_results(self) -> None:
+        """主线程：内置指标后台结果已写入缓存 → 让对应页下一拍刷新 ✓"""
+        queue = getattr(self, '_builtin_async_done', None)
+        if not queue:
+            return
+        lock = getattr(self, '_builtin_async_lock', None)
+        if lock is not None:
+            with lock:
+                pending = list(queue)
+                queue.clear()
+        else:
+            pending = list(queue)
+            queue.clear()
+        for item in pending:
+            try:
+                _cache_key, info, owner_cell = (
+                    item if isinstance(item, tuple) and len(item) >= 3
+                    else (item[0], item[1], None))
+            except Exception:                                # noqa: BLE001
+                continue
+            if not isinstance(info, dict):
+                continue
+            try:
+                info.pop('_ind_cache', None)
+                info.pop('_ind_bar', None)
+                info.pop('_kline_cheap_state', None)
+                # 多格：作废节拍缓存，下一拍按新上下文重算（会直接命中缓存）
+                for name in ('_cell_cheap_state', '_cell_ind_key',
+                             '_cell_ind_at', '_cell_prefetch_memo'):
+                    value = info.get(name)
+                    if isinstance(value, dict):
+                        value.clear()
+                    else:
+                        info.pop(name, None)
+                if owner_cell is not None:
+                    cell_index = int(owner_cell)
+                    checked = info.get('_cell_checked_at')
+                    if isinstance(checked, dict):
+                        checked.pop(cell_index, None)
+                    info.setdefault('_cell_ind_dirty', {})[cell_index] = True
+            except Exception:                                # noqa: BLE001
+                ...
 
     def _compute_builtin(self, symbol: str, frame, builtin: list,
                          limit: int = 600, errors=None,
                          frame_key: str = '',
                          tail_rows: int = 0,
-                         owner: str = '', cycle: int = 0) -> dict[str, Any]:
+                         owner: str = '', cycle: int = 0,
+                         async_owner: dict | None = None,
+                         async_cell: int | None = None) -> dict[str, Any]:
         """内置常用指标：P0-1 优先放 compute worker，失败回退进程内 ✓
 
         订单流（CVD / DELTA）需要逐笔 tick，不进 worker（worker 只拿到 frame）；
@@ -452,6 +746,77 @@ class LocalDataCommands:
                     return with_orderflow(finish_builtin(payload))
         client = self._compute_worker_client()
         if client is not None:
+            cache_key = self._builtin_prefetch_key(
+                worker_key, symbol, missing, limit, tail_rows)
+            frame_sig = self._builtin_frame_sig(frame)
+            use_async = self._builtin_async_enabled()
+            if use_async:
+                entry = self._builtin_cache_get(cache_key, frame_sig)
+                if entry is not None:
+                    result = dict(entry.get('result') or {})
+                    failed = dict(result.get('errors') or {})
+                    if errors is not None:
+                        errors.update(failed)
+                    payload = self._builtin_copy_payload(
+                        result.get('payload') or {})
+                    payload.setdefault('type', 'indicator')
+                    payload.setdefault('symbol', symbol)
+                    payload.setdefault('items', [])
+                    return with_orderflow(finish_builtin(payload))
+                # 有旧缓存（上一根 / 上一拍）→ 先返回旧值，后台算新值；
+                # 没有旧缓存（首次加载）仍同步算一次，避免指标空白 ✓
+                stale = None
+                cache = getattr(self, '_builtin_async_cache', None)
+                if isinstance(cache, dict):
+                    stale = cache.get(cache_key)
+                # ★ 只有**同一根 K 线**（长度 + 首尾时间戳相同）才能返回旧值；
+                #   新 K 线 / 窗口滑动时旧值会缺最新一根 → 尾巴增量把旧行当新行
+                #   推给前端，MACD 副图落后一根甚至整段消失（Value is null）✗
+                same_bar_stale = bool(
+                    isinstance(stale, dict)
+                    and isinstance(stale.get('result'), dict)
+                    and stale.get('bar') is not None
+                    and stale.get('bar') == self._builtin_bar_key(frame_sig))
+                if same_bar_stale:
+                    self._builtin_schedule_refresh(
+                        client, worker_key, cache_key, frame_sig, symbol,
+                        frame, missing, limit, tail_rows,
+                        owner_info=async_owner, owner_cell=async_cell)
+                    result = dict(stale.get('result') or {})
+                    failed = dict(result.get('errors') or {})
+                    if errors is not None:
+                        errors.update(failed)
+                    payload = self._builtin_copy_payload(
+                        result.get('payload') or {})
+                    payload.setdefault('type', 'indicator')
+                    payload.setdefault('symbol', symbol)
+                    payload.setdefault('items', [])
+                    return with_orderflow(finish_builtin(payload))
+                # ★ 首次 miss（完全没有缓存）：生产环境也不在主线程等
+                #   worker；先返回 ``pending``，算完由 `_drain_builtin_results`
+                #   标记脏页，下一拍直接命中缓存补推（首屏 / 添加指标不卡）✓
+                # ★ 已有旧缓存但 K 线换了（新 K 线 / 窗口滑动 / 换周期）：
+                #   必须同步算新值（不能返回 pending 让前端等下一拍，更不能
+                #   返回旧值缺最新一根）——一次新 K 线约十几 ms，可接受 ✓
+                has_old_cache = isinstance(stale, dict) and isinstance(
+                    stale.get('result'), dict)
+                if not has_old_cache and self._builtin_first_async_enabled():
+                    owner_info = async_owner if isinstance(
+                        async_owner, dict) else None
+                    scheduled = self._builtin_schedule_refresh(
+                        client, worker_key, cache_key, frame_sig, symbol,
+                        frame, missing, limit, tail_rows,
+                        owner_info=owner_info, owner_cell=async_cell)
+                    if scheduled:
+                        pending = {
+                            'type': 'indicator', 'symbol': symbol,
+                            'items': [], 'pending': True,
+                            'pending_keys': [
+                                str(entry.get('key') or '')
+                                for entry in all_builtin
+                                if str(entry.get('key') or '')],
+                        }
+                        return with_orderflow(finish_builtin(pending))
             base_args = {'symbol': str(symbol or ''), 'selected': missing,
                          'limit': int(limit or 600)}
             if tail_rows > 0:
@@ -461,6 +826,7 @@ class LocalDataCommands:
                     client, 'indicator_compute', frame, base_args,
                     frame_key=worker_key, timeout=180.0)
                 if isinstance(result, dict) and result.get('ok', True):
+                    self._builtin_cache_store(cache_key, frame_sig, result)
                     failed = dict(result.get('errors') or {})
                     if errors is not None:
                         errors.update(failed)
@@ -644,10 +1010,15 @@ class LocalDataCommands:
         if self._offload_disabled() or not self._can_offload(
                 'minibt.desk.indicators'):
             return None
+        # ★ 首次 miss 已改为后台异步：多格不再同步等批量 IPC（9 格不卡主线程）
+        if self._builtin_first_async_enabled():
+            return None
         layout = info.get('layout') or {}
         symbols = layout.get('symbols') or []
         if len(symbols) <= 1:
             return None
+        add_busy = info.get('_ind_add_busy')
+        add_busy = add_busy if isinstance(add_busy, dict) else {}
         cycles = [int(item or 0) for item in (layout.get('cycles') or [])]
         base_cycle = int(info.get('cycle') or 60)
         layout_cells = layout.get('cells') or []
@@ -663,6 +1034,8 @@ class LocalDataCommands:
         # 只有一个合约+周期在算 → 并行无收益，直接走原有顺序路径（免预扫开销）✓
         unique_sources = set()
         for index, cell_symbol in enumerate(symbols[1:], start=1):
+            if add_busy.get(index):
+                continue
             record = (layout_cells[index]
                       if index < len(layout_cells) else {})
             selected = list((record or {}).get('indicators') or [])
@@ -694,6 +1067,8 @@ class LocalDataCommands:
         length = self.tab_length(info)
         tasks: dict = {}
         for index, cell_symbol in enumerate(symbols[1:], start=1):
+            if add_busy.get(index):
+                continue
             record = (layout_cells[index]
                       if index < len(layout_cells) else {})
             selected = list((record or {}).get('indicators') or [])
@@ -930,6 +1305,33 @@ class LocalDataCommands:
         keys = [str(item.get('key')) for item in custom]
         params = {str(item.get('key')): (item.get('params') or {})
                   for item in custom}
+
+        def cell_entries_now() -> list[dict]:
+            """当前这格的最新指标配置快照（含内置 / 个人 / 完整库）"""
+            live = self.tabs.get(tab_symbol) or {}
+            lay_live = live.get('layout') or {}
+            cells_live = lay_live.get('cells') or []
+            if int(cell) < len(cells_live) and isinstance(
+                    cells_live[int(cell)], dict):
+                return [dict(row) for row in
+                        (cells_live[int(cell)].get('indicators') or [])
+                        if isinstance(row, dict)]
+            if int(cell) == 0:
+                return [dict(row) for row in
+                        (live.get('indicators') or [])
+                        if isinstance(row, dict)]
+            return [dict(row) for row in (custom or [])
+                    if isinstance(row, dict)]
+
+        def entries_sig(rows: list[dict]) -> str:
+            return json.dumps(rows or [], sort_keys=True, default=str,
+                              ensure_ascii=False)
+
+        # ★ 发起时的完整配置快照：算完必须与当前一致才推送。
+        #   以前只拿 custom 的 keys 和 **整格所有指标** 比较：
+        #   格里有内置 / 个人指标时永远不相等 → 后台结果每次被丢弃 →
+        #   `_cell_pending` 永远 True → 格 2..N 指标永久停更（只有 K 线动 ✗）
+        initial_entries_sig = entries_sig(cell_entries_now())
         # ★ 周期也要进签名：同一指标从 2 分钟切到 5 分钟后必须重新算，
         #   不能被旧周期正在跑的后台任务挡住（否则指标一直是旧周期密度 ✗）
         signature = json.dumps([keys, params, int(cycle or 0)], sort_keys=True,
@@ -1090,8 +1492,13 @@ class LocalDataCommands:
             record = cells[cell] if cell < len(cells) else {}
             current = [str(item.get('key'))
                        for item in ((record or {}).get('indicators') or [])]
-            if keys != current:
-                return                       # 期间改了指标 → 丢弃 ✓
+            # ★ 与发起时的**完整配置快照**比较（键 + 参数），顺带兼容
+            #   了带内置 / 个人指标混排的格；不一致 = 期间改过指标或参数 → 丢弃 ✓
+            if entries_sig(cell_entries_now()) != initial_entries_sig:
+                return
+            # 兜底：布局里取不到记录时仍按 custom keys 校验（旧测试桩 / 异常布局）
+            if not record and keys != current:
+                return
             if cycle:
                 latest_cycles = [int(item or 0) for item in
                                  (latest.get('cycles') or [])]
@@ -1099,6 +1506,8 @@ class LocalDataCommands:
                                 if cell < len(latest_cycles) else 0)
                 if latest_cycle and int(latest_cycle) != int(cycle):
                     return                   # 期间换了周期 → 旧结果丢弃 ✓
+            if not self._info_is_active(latest_info):
+                return                       # 页面已关闭 / 重建 → 不再推 ✓
             holder = {'items': list(extra)}
             _attach_indicator_params(holder, custom)
             merged = dict(payload)
@@ -1164,6 +1573,7 @@ class LocalDataCommands:
             # ★ 这一页关了 → 它的策略 / 指标记录一起清（不然策略管理里会
             #   留下删不掉的「幽灵」行 ✗）
             if page:
+                self._invalidate_overlay_jobs(page)
                 getattr(self, '_local_overlays', {}).pop(page, None)
                 getattr(self, '_local_research_layers', {}).pop(page, None)
                 notified = getattr(self, '_local_research_notified', {})
@@ -1430,6 +1840,9 @@ class LocalDataCommands:
             label = str(strategy.get('name') or 'strategy')
             payload['strategy'] = {'name': label}
             payload['strategyPath'] = str(strategy.get('path') or '')
+            payload['strategyParams'] = dict(strategy.get('params') or {})
+            payload['strategyParamMeta'] = dict(
+                strategy.get('paramMeta') or {})
             payload['strategyContracts'] = [
                 str(item) for item in (strategy.get('contracts') or [])]
             # ★ 给每条线打上 `source = 'editor:<类名>'`：
@@ -1446,7 +1859,8 @@ class LocalDataCommands:
             if contracts and cell >= len(contracts):
                 lines = []
             payload['items'] = [
-                {**item, 'source': f'editor:{label}'}
+                {**item, 'source': f'editor:{label}',
+                 'strategyOwner': label}
                 for item in lines]
             strategy_lines = list(payload['items'])
         else:
@@ -1466,12 +1880,20 @@ class LocalDataCommands:
                 lines = record.get('items') or []
             else:
                 lines = []
+            overlay_name = str(record.get('name') or '')
+            overlay_key = str(record.get('key') or overlay_name)
             overlay_lines += [
-                {**item, 'source': f"editor:{record.get('name')}"}
+                {**item, 'source': f'editor:{overlay_name}',
+                 'strategyOwner': overlay_name,
+                 'strategyOverlayKey': overlay_key}
                 for item in lines]
         payload['overlays'] = [
             {'name': str(item.get('name') or ''),
-             'key': str(item.get('key') or item.get('name') or '')}
+             'key': str(item.get('key') or item.get('name') or ''),
+             'path': str(item.get('path') or ''),
+             'params': dict(item.get('params') or {}),
+             'paramMeta': dict(item.get('paramMeta') or {}),
+             'overlay': True}
             for item in overlays]
         # ★ 研究图层（M4）：只读快照图层（标的不匹配时 items 为空 ✓）
         research_items, research_desc = self._research_for_local_cell(
@@ -1891,10 +2313,54 @@ class LocalDataCommands:
                     carry = self._local_items(prev_name, cell, '')
                 if carry:
                     self._local_set_items(name, cell, carry, page)
-        payload_out = self._local_indicator_payload(name, cell, page=page)
-        if page:
-            payload_out['page'] = page
-        self.push(payload_out)
+        # ★ 换本地数据 / 打开本地数据：指标重算（个人脚本 / 完整库 / worker）
+        #   可能很慢；从前端命令进来的 `local_load` / `local_switch` 放后台线程，
+        #   否则 Qt 主线程被 `_local_indicator_payload` 卡住 → 界面直接假死 ✗
+        #   （用户 2026-12-28 实测：切换本地数据时界面卡死）
+        #   测试 / 内部调用仍同步（pytest 里 `PYTEST_CURRENT_TEST` 存在）。
+        background = (
+            str(getattr(self, '_in_command', '') or '') in (
+                'local_load', 'local_switch', 'editor_add_indicator')
+            and not os.environ.get('PYTEST_CURRENT_TEST'))
+        if background:
+            try:
+                import threading as _threading
+
+                def _push_local_indicators(_name=name, _cell=cell,
+                                           _page=page) -> None:
+                    try:
+                        pages = getattr(self, '_local_pages', {}) or {}
+                        if _page and _page in pages:
+                            now = str((pages.get(_page) or {}).get(_cell) or '')
+                        else:
+                            now = str((getattr(self, '_local_cell_names', {})
+                                       or {}).get(_cell) or '')
+                        if now and now != _name:
+                            return          # 期间又换数据了 → 旧结果作废 ✓
+                        payload_out = self._local_indicator_payload(
+                            _name, _cell, page=_page)
+                        if _page:
+                            payload_out['page'] = _page
+                        self.push(payload_out)
+                    except Exception as error:                   # noqa: BLE001
+                        self.push_log(
+                            f'本地指标后台计算失败（{_name}）：{error!r}',
+                            'warning')
+
+                _threading.Thread(target=_push_local_indicators,
+                                  name=f'local-ind-{name}-{cell}',
+                                  daemon=True).start()
+            except Exception:                                    # noqa: BLE001
+                payload_out = self._local_indicator_payload(
+                    name, cell, page=page)
+                if page:
+                    payload_out['page'] = page
+                self.push(payload_out)
+        else:
+            payload_out = self._local_indicator_payload(name, cell, page=page)
+            if page:
+                payload_out['page'] = page
+            self.push(payload_out)
         # ★ 换数据（同一格换成另一份 CSV）→ 策略按新数据**重新加载** ✓
         #   没固定合约才会走到这里（固定了上面已经拦掉了）
         if switching and page:
@@ -1917,6 +2383,12 @@ class LocalDataCommands:
                         f'换数据后重新加载策略失败：{error!r}', 'warning')
         if not duplicate:
             self.push(self.local_account_payload(name))
+        # ★ 切换 CSV 后：本页已有的只读叠加按新数据重算（不跑 next）✓
+        if page and (getattr(self, '_local_overlays', None) or {}).get(page):
+            try:
+                self._refresh_local_overlays(page)
+            except Exception as error:                       # noqa: BLE001
+                self.push_log(f'只读叠加刷新失败：{error!r}', 'warning')
         self.push_log(f'本地图表：{name}（{len(bars)} 根）', 'info')
 
 
@@ -2239,7 +2711,8 @@ class LocalDataCommands:
             return True
 
         background = (
-            str(getattr(self, '_in_command', '') or '') == 'local_add_indicator'
+            str(getattr(self, '_in_command', '') or '') in (
+                'local_add_indicator', 'editor_add_indicator')
             and not os.environ.get('PYTEST_CURRENT_TEST'))
         if background:
             try:
@@ -2420,7 +2893,8 @@ class LocalDataCommands:
                                     cls, frames, job: int,
                                     page: str = '',
                                     contracts=None,
-                                    preview: bool = False) -> None:
+                                    preview: bool = False,
+                                    strategy_params=None) -> None:
         """后台跑本地图表策略（`replay` 很重，不能占主线程 ✓）
 
         `preview=True`（「指标和策略」卡片自动打开）→ **不逐根回放**：
@@ -2428,9 +2902,10 @@ class LocalDataCommands:
         """
         from . import strategy_overlay as _overlay
         main_frame = None
+        job_key = self._local_strategy_job_key(name, page)
         try:
             with self._local_strategy_worker:
-                if self._local_strategy_jobs.get(name) != job:
+                if self._local_strategy_jobs.get(job_key) != job:
                     return
                 if isinstance(frames, list) and frames:
                     main_frame = frames[0][1]
@@ -2443,12 +2918,14 @@ class LocalDataCommands:
                     main_frame, cls, name, 60,
                     replay=not preview,
                     replay_bars=LOCAL_STRATEGY_REPLAY_BARS,
-                    frames=payload_frames)
+                    frames=payload_frames,
+                    params=(dict(strategy_params)
+                            if isinstance(strategy_params, dict) else None))
         except Exception as error:                               # noqa: BLE001
             result = {'ok': False, 'items': [],
                       'error': f'{type(error).__name__}: {error}'}
         # 同一张图又加了新策略 → 丢掉旧结果，避免旧线把新线覆盖 ✓
-        if self._local_strategy_jobs.get(name) != job:
+        if self._local_strategy_jobs.get(job_key) != job:
             return
         if not result.get('ok'):
             raw_error = str(result.get('error') or '')
@@ -2539,11 +3016,19 @@ class LocalDataCommands:
             total += len(group)
             targets.append(target)
         # ★ 一条记录 = 一页（`groups` 里按 CSV 分线，图 / 回放按格取 ✓）
+        strat_params = (result.get('params')
+                        or (dict(strategy_params)
+                            if isinstance(strategy_params, dict) else None)
+                        or _overlay.strategy_params_dict(None, cls))
+        strat_meta = (result.get('paramMeta')
+                      or _overlay.strategy_param_meta(cls, strat_params))
         self._local_strategies[page_key] = {
             'items': [line for group in page_groups.values() for line in group],
             'groups': page_groups,
             'name': strategy_name,
             'path': path,
+            'params': dict(strat_params or {}),
+            'paramMeta': dict(strat_meta or {}),
             'symbol': str(name or ''),
             'page': page,
             # ★ 策略需要的合约（布局菜单：格数 < 这个数就禁用 ✓）
@@ -2591,6 +3076,8 @@ class LocalDataCommands:
             f'（{detail}）', 'success')
         self.push(_protocol.patch_toast(
             f'已加策略：{strategy_name}', 'success'))
+        if hasattr(self, '_push_strategy_manage_rows'):
+            self._push_strategy_manage_rows()
 
     def _push_cell_indicators(self, symbol: str, info: dict,
                               page: str = '') -> None:
@@ -2638,8 +3125,13 @@ class LocalDataCommands:
         self._builtin_prefetch = prefetch
         try:
             indicator_cache: dict = {}
+            add_busy = info.get('_ind_add_busy')
+            add_busy = add_busy if isinstance(add_busy, dict) else {}
+            strategy_flags = info.get('_cell_strategy')
+            strategy_flags = (strategy_flags
+                              if isinstance(strategy_flags, dict) else {})
             for index, cell in enumerate(cells):
-                if index == 0:
+                if index == 0 or add_busy.get(index):
                     continue
                 items = cell.get('indicators') or []
                 cell_symbol = str(cell.get('symbol') or symbol)
@@ -2647,8 +3139,17 @@ class LocalDataCommands:
                     info, index, cell_symbol)
                 research_items, _research_desc = self._research_for_info_cell(
                     info, index, cell_symbol)
-                # 一格只有策略线（没加指标）时也要推，否则策略线永远上不去 ✗
-                if not items and not group and not research_items:
+                page_key = str(page or f'chart:{symbol}')
+                cell_overlays = self._realtime_overlay_records(
+                    symbol, page_key)
+                has_overlay = any(
+                    self._overlay_lines_for(rec, symbol, cell_symbol)
+                    for rec in cell_overlays)
+                # 一格只有策略线 / 只读叠加（没加指标）时也要推 ✓
+                # ★ 第 80 轮：上一份策略曾在本格画过线（`_cell_strategy`）→
+                #   替换成不覆盖本格的新策略时也要推一次空策略补丁清线 ✓
+                if (not items and not group and not research_items
+                        and not has_overlay and not strategy_flags.get(index)):
                     continue
                 # ★ _push_cell_bars 刚在同一拍推过（布局应用 / 退出回放）→
                 #   同页补丁完全一致，别再重推 1MB / 重画一遍 ✓
@@ -2659,7 +3160,8 @@ class LocalDataCommands:
                               and cycles_now[index]
                               else int(info.get('cycle') or 60))
                 ind_key = None
-                if not group and not _name and not research_items:
+                if not group and not _name and not research_items \
+                        and not has_overlay:
                     try:
                         ind_key = (
                             str(cell_symbol), int(cell_cycle),
@@ -2683,7 +3185,8 @@ class LocalDataCommands:
                         (id(feed), str(cell_symbol), int(cell_cycle)))
                     payload = self._cell_indicator_payload(
                         symbol, info, index, cell_symbol, items,
-                        frame=frame, thrift=frame is not None)
+                        frame=frame, thrift=frame is not None,
+                        page=str(page or f'chart:{symbol}'))
                     if (ind_key is not None
                             and not payload.get('pending')
                             and not str(payload.get('strategy') or '')):
@@ -2692,6 +3195,11 @@ class LocalDataCommands:
                 #   （否则与后台完整版交替到达 → 副图一闪一闪 ✗）
                 if payload.get('pending'):
                     continue
+                # 完整格补丁已带本格最新策略线 → 消费掉本拍暂存的策略格补丁 ✓
+                pending_cells = info.get('_cell_strategy_pending')
+                if isinstance(pending_cells, dict):
+                    pending_cells.pop(index, None)
+                info.setdefault('_cell_strategy', {})[index] = bool(group)
                 self.push({**payload, **self._page_tag(page)})
         finally:
             self._builtin_prefetch = previous
@@ -2699,13 +3207,19 @@ class LocalDataCommands:
     def _cell_indicator_tail(self, symbol: str, info: dict, index: int,
                              cell_symbol: str, selected: list, frame,
                              cell_cycle: int, tail_rows: int,
-                             tail_cache: dict) -> dict[str, Any] | None:
-        """内置指标同根 K 线增量：worker 只回尾部 1~2 根并合并进完整缓存 ✓"""
+                             tail_cache: dict,
+                             page: str = '') -> dict[str, Any] | None:
+        """内置指标同根 K 线增量：worker 只回尾部 1~2 根并合并进完整缓存 ✓
+
+        ``page``：第 55 轮，第 2 页多格布局的尾增量也必须带本页 layout / cycle /
+        缓存归属和 `page` 标签（以前硬编码规范页，且读不到本页 layout）✓
+        """
         if frame is None or len(frame) == 0:
             return None
+        page_key = str(page or f'chart:{symbol}')
         try:
             cache_key = (
-                str(cell_symbol), int(cell_cycle), int(tail_rows),
+                str(cell_symbol), int(cell_cycle), int(tail_rows), page_key,
                 json.dumps(selected, sort_keys=True, ensure_ascii=False,
                            default=str))
         except Exception:                                        # noqa: BLE001
@@ -2715,7 +3229,8 @@ class LocalDataCommands:
         if payload_items is None:
             payload = self._indicator_payload_for(
                 cell_symbol, selected, frame=frame, thrift=True,
-                tab_symbol=symbol, cell=index, tail_rows=int(tail_rows))
+                tab_symbol=symbol, cell=index, tail_rows=int(tail_rows),
+                owner=page_key, page_info=info)
             if payload.get('pending') or str(payload.get('strategy') or ''):
                 return None
             payload_items = list(payload.get('items') or [])
@@ -2728,6 +3243,7 @@ class LocalDataCommands:
         if not cached or len(cached_by) != len(payload_items):
             return None
         updates: list[dict[str, Any]] = []
+        replaced: dict[str, dict] = {}
         for item in payload_items:
             key = str(item.get('key') or '')
             old = cached_by.get(key)
@@ -2739,7 +3255,10 @@ class LocalDataCommands:
             rows = item.get('data') or []
             if not isinstance(rows, list) or not rows:
                 continue
-            old_rows = old.get('data') or []
+            # ★ 第 52 轮：复制 rows/item 再合并，避免原地修改与
+            #   `_cell_full_items` 共享的缓存（统一差分才能看到变化）✓
+            old_rows = [list(row) if isinstance(row, (list, tuple)) else row
+                        for row in (old.get('data') or [])]
             merged: list[list] = []
             for row in rows:
                 if not isinstance(row, (list, tuple)) or len(row) < 2:
@@ -2761,6 +3280,9 @@ class LocalDataCommands:
                 merged.append(row)
             if not merged:
                 continue
+            updated_item = dict(old)
+            updated_item['data'] = old_rows
+            replaced[key] = updated_item
             updates.append({
                 'key': key, 'kind': kind, 'data': merged,
                 'color': item.get('color'), 'base': item.get('base'),
@@ -2769,11 +3291,16 @@ class LocalDataCommands:
             })
         if not updates:
             return None
-        info.setdefault('_cell_full_items', {})[int(index)] = list(cached)
+        new_cached = [
+            replaced.get(str(item.get('key') or ''), item)
+            if isinstance(item, dict) else item
+            for item in cached]
+        info.setdefault('_cell_items', {})[int(index)] = new_cached
+        info.setdefault('_cell_full_items', {})[int(index)] = list(new_cached)
         info.setdefault('_cell_pending', {})[int(index)] = False
         return {
             'type': 'indicator', 'symbol': symbol,
-            'page': f'chart:{symbol}', 'mode': 'last',
+            'page': page_key, 'mode': 'last',
             'items': updates, 'cell': int(index),
             'cycle': int(cell_cycle), 'strategy': '',
             'strategyContracts': [],
@@ -2783,7 +3310,8 @@ class LocalDataCommands:
     def _cell_indicator_payload(self, symbol: str, info: dict, index: int,
                                 cell_symbol: str, indicators: list,
                                 *, errors=None, frame=None, thrift=False,
-                                defer_custom: bool = True) -> dict[str, Any]:
+                                defer_custom: bool = True,
+                                page: str = '') -> dict[str, Any]:
         """格 2..N 的**完整**补丁：这一格的指标 + **策略线**（一次推完 ✓）
 
         以前格 2..N 有两路补丁：指标补丁只带指标线、策略补丁
@@ -2818,18 +3346,27 @@ class LocalDataCommands:
                         cell_symbol, cell_cycle, tab_len)
                 except Exception:                                # noqa: BLE001
                     frame = None
+        page_key = str(page or f'chart:{symbol}')
         payload = self._indicator_payload_for(
             cell_symbol, indicators, errors=errors, frame=frame,
             thrift=thrift, defer_custom=defer_custom,
-            tab_symbol=symbol, cell=index)
+            tab_symbol=symbol, cell=index, owner=page_key,
+            page_info=info)
         group, name, contracts = self._cell_strategy_group(
             info, index, cell_symbol)
         research_items, research_desc = self._research_for_info_cell(
             info, index, cell_symbol)
+        cell_overlay_records = self._realtime_overlay_records(
+            symbol, page_key)
+        cell_overlay_items: list = []
+        for record in cell_overlay_records:
+            cell_overlay_items += self._overlay_lines_for(
+                record, symbol, cell_symbol)
         indicator_items = list(payload.get('items') or [])
         if research_items:
             indicator_items = indicator_items + list(research_items)
-        payload['items'] = list(group) + indicator_items
+        payload['items'] = list(group) + cell_overlay_items + indicator_items
+        payload['overlays'] = self._overlay_metadata(cell_overlay_records)
         payload['researchLayers'] = research_desc
         # ★ `symbol` 用**主 tab**（前端按它找 page）；`cell` 指定格子 ✓
         #   以前用 cell_symbol → 前端 pages.get('chart:cell') 找不到 ✗
@@ -2843,7 +3380,7 @@ class LocalDataCommands:
             payload['cycle'] = int(cell_cycle)
         # ★ 默认归到**规范页**：不带 page 的补丁会被前端按合约广播给同合约的
         #   每一页 → 第二页也"长出"第一页的策略线 ✗（用户 2026-11-20）
-        payload.setdefault('page', f'chart:{symbol}')
+        payload.setdefault('page', page_key)
         # 缓存这一格的**指标线** + `pending`：策略补丁（`_push_strategy_cells`）
         # 要拿它拼完整补丁，否则策略补丁会把刚加的指标线清掉 ✗
         info.setdefault('_cell_items', {})[index] = indicator_items
@@ -3034,11 +3571,436 @@ class LocalDataCommands:
         self.last_symbol = contracts[0]
 
 
+    # ------------------------------------------------------ 只读叠加（本地 / 实时）
+    @staticmethod
+    def _overlay_lines_for(record: dict, symbol: str = '',
+                           cell_symbol: str = '') -> list:
+        """某只读叠加在指定格/合约上的线（tag source/strategyOverlayKey）✓"""
+        target = str(cell_symbol or symbol or '')
+        groups = record.get('groups') or {}
+        lines = []
+        if groups:
+            if target in groups:
+                lines = groups.get(target) or []
+            else:
+                try:
+                    from .strategy_runner import (_same_contract,
+                                                  _same_underlying)
+                    for key, value in groups.items():
+                        if (_same_contract(str(key), target)
+                                or _same_underlying(str(key), target)):
+                            lines = value or []
+                            break
+                except Exception:                                # noqa: BLE001
+                    ...
+        elif (not symbol or str(record.get('symbol') or '') in
+              ('', str(symbol))):
+            lines = record.get('items') or []
+        overlay_name = str(record.get('name') or '')
+        overlay_key = str(record.get('key') or overlay_name)
+        return [
+            {**item,
+             'source': f'editor:{overlay_name}',
+             'strategyOwner': overlay_name,
+             'strategyOverlayKey': overlay_key,
+             'strategyOverlay': True}
+            for item in lines or [] if isinstance(item, dict)
+        ]
+
+    @staticmethod
+    def _overlay_metadata(records: list) -> list[dict]:
+        return [
+            {'name': str(item.get('name') or ''),
+             'key': str(item.get('key') or item.get('name') or ''),
+             'path': str(item.get('path') or ''),
+             'params': dict(item.get('params') or {}),
+             'paramMeta': dict(item.get('paramMeta') or {}),
+             'overlay': True}
+            for item in (records or [])
+        ]
+
+    def _realtime_overlay_records(self, symbol: str = '',
+                                  page: str = '') -> list[dict]:
+        """实时页的只读叠加（按页隔离；page 缺省 = 规范页 chart:symbol）✓"""
+        key = str(page or '') or f'chart:{str(symbol or "")}'
+        return list((getattr(self, '_realtime_overlays', None)
+                     or {}).get(key) or [])
+
+    def _overlay_result_lock(self):
+        lock = getattr(self, '_overlay_results_lock', None)
+        if lock is None:
+            import threading as _threading
+            lock = self._overlay_results_lock = _threading.Lock()
+        return lock
+
+    def _invalidate_overlay_jobs(self, page: str = '', key: str = '') -> None:
+        """关页 / 删除叠加后让该页 / 该叠加的旧后台结果全部失效 ✓"""
+        jobs = getattr(self, '_overlay_jobs', None)
+        if not isinstance(jobs, dict) or not jobs:
+            return
+        page = str(page or '')
+        key = str(key or '')
+        for job_key in list(jobs):
+            text = str(job_key or '')
+            same_page = (not page) or (
+                text.startswith(f'local:{page}:')
+                or text.startswith(f'realtime:{page}:')
+                or text.startswith(f'local-refresh:{page}:'))
+            if not same_page:
+                continue
+            if key and key not in text:
+                continue
+            try:
+                jobs[job_key] = int(jobs.get(job_key) or 0) + 1
+            except Exception:                                    # noqa: BLE001
+                jobs.pop(job_key, None)
+
+    def _invalidate_overlay_job_keys(self, keys) -> None:
+        """只失效指定 job key（删除单个叠加时不影响同页其它叠加加载）✓"""
+        jobs = getattr(self, '_overlay_jobs', None)
+        if not isinstance(jobs, dict) or not jobs:
+            return
+        for job_key in keys or ():
+            if job_key not in jobs:
+                continue
+            try:
+                jobs[job_key] = int(jobs.get(job_key) or 0) + 1
+            except Exception:                                    # noqa: BLE001
+                jobs.pop(job_key, None)
+
+    def _queue_overlay_result(self, item: dict) -> None:
+        queue = getattr(self, '_overlay_results', None)
+        if not isinstance(queue, list):
+            queue = self._overlay_results = []
+        lock = self._overlay_result_lock()
+        with lock:
+            queue.append(item)
+
+    def _drain_overlay_results(self, _defer: bool = False) -> None:
+        """主线程：应用后台算好的只读叠加结果（本地 / 实时 / 实时刷新）✓
+
+        ``_defer``（tick 开头）：实时刷新结果先只写回记录，由本拍随后
+        的主指标 / 策略 / 格子刷新合并推送；避免“叠加更新补丁 + 主刷新补丁”
+        同一拍推两条 ✓
+        """
+        queue = getattr(self, '_overlay_results', None)
+        if not queue:
+            return
+        lock = self._overlay_result_lock()
+        with lock:
+            pending = list(queue)
+            queue.clear()
+        for item in pending:
+            try:
+                kind = str(item.get('kind') or '')
+                if kind == 'local':
+                    self._apply_local_overlay_result(item)
+                elif kind == 'realtime':
+                    self._apply_realtime_overlay_result(item)
+                elif kind == 'realtime_update':
+                    self._apply_realtime_overlay_update(
+                        item, defer_push=bool(_defer))
+                elif kind == 'local_update':
+                    self._apply_local_overlay_update(item)
+            except Exception as error:                           # noqa: BLE001
+                self.push_log(f'只读叠加结果应用失败：{error!r}', 'warning')
+
+    def _flush_deferred_overlay_pushes(self) -> None:
+        """tick 末尾兜底：本拍主刷新没覆盖到的实时叠加更新才单独推一次 ✓"""
+        pending = getattr(self, '_overlay_deferred_pages', None)
+        if not isinstance(pending, dict) or not pending:
+            return
+        self._overlay_deferred_pages = {}
+        for page, entry in list(pending.items()):
+            try:
+                symbol, info = entry
+            except Exception:                                    # noqa: BLE001
+                continue
+            if not isinstance(info, dict) or not info.get(
+                    '_overlay_pending_push'):
+                continue
+            info.pop('_overlay_pending_push', None)
+            try:
+                self._push_indicator(
+                    self.indicator_payload(symbol, page=page), info)
+                self._push_cell_indicators(symbol, info, page=page)
+            except Exception as error:                           # noqa: BLE001
+                self.push_log(f'只读叠加延迟推送失败：{error!r}', 'warning')
+
+    def _apply_local_overlay_result(self, item: dict) -> None:
+        from . import strategy_overlay as _overlay
+        job_key = str(item.get('job_key') or '')
+        job = int(item.get('job') or 0)
+        jobs = getattr(self, '_overlay_jobs', None) or {}
+        if job_key and jobs.get(job_key) != job:
+            return                          # 期间又加了一次 → 旧结果作废 ✓
+        result = dict(item.get('result') or {})
+        cls = item.get('cls')
+        path = str(item.get('path') or '')
+        name = str(item.get('symbol') or '')
+        cell = max(0, int(item.get('cell') or 0))
+        page = str(item.get('page') or '')
+        strategy_params = item.get('strategy_params')
+        if not result.get('ok'):
+            message = (f'只读叠加 {getattr(cls, "__name__", "策略")} 失败：'
+                       f'{result.get("error")}')
+            self.push_log(message, 'error')
+            self.push(_protocol.patch_toast(message, 'warning'))
+            return
+        runner_obj = result.get('runner')
+        if runner_obj is not None and callable(
+                getattr(runner_obj, 'dispose', None)):
+            try:
+                runner_obj.dispose()
+            except Exception:                                    # noqa: BLE001
+                ...
+        class_name = str(getattr(cls, '__name__', '') or
+                         (item.get('class_name') or '策略'))
+        abs_path = os.path.abspath(path)
+        ov_params = (result.get('params')
+                     or strategy_params
+                     or _overlay.strategy_params_dict(None, cls))
+        ov_meta = (result.get('paramMeta')
+                   or _overlay.strategy_param_meta(cls, ov_params))
+        record = {
+            'name': str(result.get('name') or class_name),
+            'class': class_name,
+            'key': f'{abs_path}|{class_name}',
+            'path': path,
+            'cls': cls,
+            'items': list(result.get('items') or []),
+            'groups': dict(result.get('groups') or {}),
+            'params': dict(ov_params or {}),
+            'paramMeta': dict(ov_meta or {}),
+            'symbol': name,
+            'page': page,
+        }
+        overlays = getattr(self, '_local_overlays', None)
+        if overlays is None:
+            overlays = self._local_overlays = {}
+        before = list(overlays.get(page) or [])
+
+        def _same(entry: dict) -> bool:
+            stored = str((entry or {}).get('key') or '')
+            if stored:
+                return stored == record['key']
+            item_path = str((entry or {}).get('path') or '')
+            item_name = str((entry or {}).get('class')
+                            or (entry or {}).get('name') or '')
+            return (item_name == class_name and bool(item_path)
+                    and os.path.abspath(item_path) == abs_path)
+
+        reloaded = any(_same(entry) for entry in before)
+        store = [entry for entry in before if not _same(entry)]
+        store.append(record)
+        overlays[page] = store
+        cells = dict((getattr(self, '_local_pages', {}) or {}).get(page)
+                     or getattr(self, '_local_cell_names', {}) or {})
+        for index, csv_name in sorted(cells.items()):
+            self.push(self._local_indicator_payload(str(csv_name), int(index),
+                                                    page=page))
+        if not cells:
+            self.push(self._local_indicator_payload(name, cell, page=page))
+        verb = '已重新加载只读叠加' if reloaded else '已加只读叠加'
+        self.push_log(
+            f'{verb}：{record["name"]}（{len(record["items"])} 条线，'
+            '只算不交易）', 'success')
+        self.push(_protocol.patch_toast(
+            ('只读叠加已重新加载：' if reloaded else '只读叠加：')
+            + str(record['name']), 'success'))
+        if hasattr(self, '_push_strategy_manage_rows'):
+            self._push_strategy_manage_rows()
+
+    def _apply_local_overlay_update(self, item: dict) -> None:
+        """主线程：本地数据切换 / 重采样后叠加重算结果回写 ✓"""
+        job_key = str(item.get('job_key') or '')
+        job = int(item.get('job') or 0)
+        jobs = getattr(self, '_overlay_jobs', None) or {}
+        if job_key and jobs.get(job_key) != job:
+            return
+        page = str(item.get('page') or '')
+        key = str(item.get('key') or '')
+        overlays = getattr(self, '_local_overlays', None) or {}
+        records = list(overlays.get(page) or [])
+        target = None
+        for entry in records:
+            if str((entry or {}).get('key') or '') == key:
+                target = entry
+                break
+        if not isinstance(target, dict):
+            return
+        result = dict(item.get('result') or {})
+        if not result.get('ok'):
+            self.push_log(
+                f'只读叠加刷新失败（{target.get("name") or key}）：'
+                f'{result.get("error")}', 'warning')
+            return
+        target['items'] = list(result.get('items') or [])
+        target['groups'] = dict(result.get('groups') or {})
+        if result.get('params') is not None:
+            target['params'] = dict(result.get('params') or {})
+        if result.get('paramMeta') is not None:
+            target['paramMeta'] = dict(result.get('paramMeta') or {})
+        pages = getattr(self, '_local_pages', {}) or {}
+        cells = dict(pages.get(page)
+                     or getattr(self, '_local_cell_names', {}) or {})
+        if cells:
+            for index, csv_name in sorted(cells.items()):
+                self.push(self._local_indicator_payload(
+                    str(csv_name), int(index), page=page))
+        else:
+            self.push(self._local_indicator_payload(
+                str(target.get('symbol') or item.get('symbol') or ''), 0,
+                page=page))
+
+    def _local_overlay_frames(self, page: str = '', *,
+                              fallback_name: str = '',
+                              fallback_cell: int = 0) -> list:
+        """本页 / 指定本地 CSV 的最新 frame 列表（优先重采样帧）✓"""
+        page = str(page or getattr(self, '_active_local_page', '') or '')
+        pages = getattr(self, '_local_pages', {}) or {}
+        cells = dict(pages.get(page)
+                     or getattr(self, '_local_cell_names', {}) or {})
+        store = None
+        try:
+            store = self.local_store()
+        except Exception:                                        # noqa: BLE001
+            store = None
+        resampled_store = getattr(self, '_local_resampled_frames', None) or {}
+        frames: list = []
+        if fallback_name and not cells:
+            cells = {int(fallback_cell or 0): str(fallback_name)}
+        for index, csv_name in sorted(cells.items()):
+            csv_name = str(csv_name or '')
+            if not csv_name:
+                continue
+            frame = None
+            resampled = resampled_store.get((page, int(index)))
+            if isinstance(resampled, dict) and str(
+                    resampled.get('name') or '') == csv_name:
+                frame = resampled.get('frame')
+            if frame is None and store is not None:
+                try:
+                    frame = store.frame(csv_name)
+                except Exception:                                # noqa: BLE001
+                    frame = None
+            if frame is not None and len(frame):
+                frames.append((csv_name, frame))
+        if not frames and fallback_name:
+            resampled = resampled_store.get((page, int(fallback_cell or 0)))
+            if isinstance(resampled, dict) and str(
+                    resampled.get('name') or '') == str(fallback_name):
+                frame = resampled.get('frame')
+                if frame is not None and len(frame):
+                    frames.append((str(fallback_name), frame))
+            if not frames and store is not None:
+                try:
+                    frame = store.frame(str(fallback_name))
+                except Exception:                                # noqa: BLE001
+                    frame = None
+                if frame is not None and len(frame):
+                    frames.append((str(fallback_name), frame))
+        if not frames:
+            try:
+                frames = list(self._local_frames_for_strategy(
+                    str(fallback_name or ''), int(fallback_cell or 0)))
+            except Exception:                                    # noqa: BLE001
+                frames = []
+        return frames
+
+    def _refresh_local_overlays(self, page: str = '') -> None:
+        """本地数据切换 / 重采样后，后台按新 frame 重算本页只读叠加 ✓"""
+        from . import personal as _pi
+        from . import strategy_overlay as _overlay
+        page = str(page or getattr(self, '_active_local_page', '') or '')
+        records = list((getattr(self, '_local_overlays', None)
+                        or {}).get(page) or [])
+        if not records:
+            return
+        frames: list = self._local_overlay_frames(page)
+        if not frames:
+            for record in records:
+                name = str(record.get('symbol') or '')
+                if not name:
+                    continue
+                frames = self._local_overlay_frames(
+                    page, fallback_name=name)
+                if frames:
+                    break
+        if not frames:
+            return
+        jobs = getattr(self, '_overlay_jobs', None)
+        if not isinstance(jobs, dict):
+            jobs = self._overlay_jobs = {}
+        raw_bg = str(os.environ.get(
+            'MINIBT_DESK_OVERLAY_REFRESH_ASYNC') or '').strip()
+        if raw_bg:
+            background = raw_bg.lower() not in ('0', 'false', 'off', 'no')
+        else:
+            background = not os.environ.get('PYTEST_CURRENT_TEST')
+        ran_sync = False
+        for record in records:
+            key = str(record.get('key') or '')
+            path = str(record.get('path') or '')
+            if not key or not path or not os.path.isfile(path):
+                continue
+            cls = record.get('cls')
+            if cls is None:
+                try:
+                    module = _pi._import_file(path)
+                    classes = (_overlay.classes_of(module).get('strategy')
+                               or [] if module is not None else [])
+                    cls = _pick_strategy_class(
+                        classes, str(record.get('class') or ''))
+                except Exception:                                # noqa: BLE001
+                    cls = None
+            if cls is None:
+                continue
+            target_name = str(record.get('symbol') or '')
+            pair = next((item for item in frames
+                         if str(item[0]) == target_name), frames[0])
+            main_symbol, main_frame = str(pair[0]), pair[1]
+            job_key = f'local-refresh:{page}:{key}'
+            job = int(jobs.get(job_key) or 0) + 1
+            jobs[job_key] = job
+            params = dict(record.get('params') or {}) or None
+
+            def work(_record=record, _cls=cls, _frames=frames,
+                     _main_frame=main_frame, _main_symbol=main_symbol,
+                     _params=params, _key=key, _job=job,
+                     _job_key=job_key) -> None:
+                try:
+                    result = _overlay.run_overlay(
+                        _main_frame, _cls, _main_symbol, 60, replay=False,
+                        overlay=True, frames=_frames, params=_params)
+                except Exception as error:                   # noqa: BLE001
+                    result = {'ok': False, 'error': repr(error)}
+                self._queue_overlay_result({
+                    'kind': 'local_update', 'page': page, 'key': _key,
+                    'job_key': _job_key, 'job': _job,
+                    'symbol': _main_symbol, 'cls': _cls,
+                    'result': result,
+                })
+
+            if background:
+                try:
+                    threading.Thread(
+                        target=work,
+                        name=f'local-overlay-refresh-{page}',
+                        daemon=True).start()
+                    continue
+                except Exception:                            # noqa: BLE001
+                    ...
+            work()
+            ran_sync = True
+        if ran_sync:
+            self._drain_overlay_results()
+
     def _on_local_add_overlay(self, payload=None) -> None:
         """把策略以**只读叠加**的方式加进来（同一个页面可以叠多个 ✓）
 
-        只跑一次 `__init__`（画线），**不跑 `next()`、不建 runner、不碰账户** ——
-        适合「主策略 + 几个参考策略」/ A/B 对比。
+        只重跑 `__init__`（纯指标线），**不跑 `next()`、不碰账户**；
+        后台线程计算，结果交回主线程应用（不卡 GUI 主线程）✓
         """
         from . import personal as _pi
         from . import strategy_overlay as _overlay
@@ -3066,76 +4028,451 @@ class LocalDataCommands:
             return
         cls = _pick_strategy_class(classes,
                                    str(payload.get('strategy') or ''))
-        frames = self._local_frames_for_strategy(name, cell)
-        frame = frames[0][1] if frames else None
+        strategy_params = (dict(payload.get('strategy_params'))
+                           if isinstance(payload.get('strategy_params'), dict)
+                           else None)
+        frames = self._local_overlay_frames(
+            page, fallback_name=name, fallback_cell=cell)
+        # 指定格对应帧优先作为主 frame ✓
+        frame = None
+        resampled = (getattr(self, '_local_resampled_frames', None)
+                     or {}).get((page, int(cell)))
+        if isinstance(resampled, dict) and str(
+                resampled.get('name') or '') == name:
+            frame = resampled.get('frame')
+        if frame is None:
+            for pair in frames:
+                if str(pair[0]) == str(name):
+                    frame = pair[1]
+                    break
+        if frame is None and frames:
+            frame = frames[0][1]
         if frame is None or len(frame) == 0:
             self.push(_protocol.patch_toast(f'{name} 还没加载，先打开一次图表',
                                             'warning'))
             return
+        class_name = str(getattr(cls, '__name__', '') or '策略')
+        job_key = f'local:{page}:{os.path.abspath(path)}|{class_name}'
+        jobs = getattr(self, '_overlay_jobs', None)
+        if not isinstance(jobs, dict):
+            jobs = self._overlay_jobs = {}
+        job = int(jobs.get(job_key) or 0) + 1
+        jobs[job_key] = job
+
+        def work() -> None:
+            try:
+                result = _overlay.run_overlay(
+                    frame, cls, name, 60, replay=False, overlay=True,
+                    frames=frames or None, params=strategy_params)
+            except Exception as error:                           # noqa: BLE001
+                result = {'ok': False, 'error': repr(error)}
+            self._queue_overlay_result({
+                'kind': 'local', 'job_key': job_key, 'job': job,
+                'page': page, 'symbol': name, 'cell': cell, 'path': path,
+                'cls': cls, 'class_name': class_name,
+                'strategy_params': strategy_params, 'result': result,
+            })
+
+        background = not os.environ.get('PYTEST_CURRENT_TEST')
+        if background:
+            try:
+                threading.Thread(target=work, name=f'local-overlay-{class_name}',
+                                 daemon=True).start()
+                self.push_log(
+                    f'只读叠加 {class_name} 正在后台计算（不跑 next，界面不卡）…',
+                    'info')
+                return
+            except Exception:                                    # noqa: BLE001
+                ...
+        work()
+        self._drain_overlay_results()
+
+    def _on_realtime_add_overlay(self, payload=None) -> None:
+        """实时图表只读叠加（像指标一样只算线 → 后台算 + 随 K 线刷新）✓"""
+        from . import personal as _pi
+        from . import strategy_overlay as _overlay
+        payload = payload or {}
+        path = str(payload.get('path') or '')
+        if not path or not os.path.isfile(path):
+            self.push(_protocol.patch_toast('文件不存在', 'warning'))
+            return
+        symbol = str(payload.get('symbol') or '')
+        if symbol not in self.tabs:
+            symbol = (str(getattr(self, 'last_symbol', '') or '')
+                      or next(iter(self.tabs or {}), ''))
+        if not symbol and self.tabs:
+            symbol = next(iter(self.tabs), '')
+        if not symbol:
+            self.push(_protocol.patch_toast('先打开实时图表再加只读叠加',
+                                            'warning'))
+            return
+        page = str(payload.get('page') or '') or f'chart:{symbol}'
+        info = (self._page_info(page, symbol) if page
+                else self.tabs.setdefault(symbol, {}))
+        cycle = int(info.get('cycle') or 60)
+        module = _pi._import_file(path)
+        classes = (_overlay.classes_of(module).get('strategy') or []
+                   if module is not None else [])
+        if not classes:
+            message = ('这个文件里没有 Strategy 类（只读叠加只认策略）'
+                       ' —— 普通指标请用「加到图表」')
+            self.push_log(message, 'warning')
+            self.push(_protocol.patch_toast(message, 'warning'))
+            return
+        cls = _pick_strategy_class(classes,
+                                   str(payload.get('strategy') or ''))
+        strategy_params = (dict(payload.get('strategy_params'))
+                           if isinstance(payload.get('strategy_params'), dict)
+                           else None)
+        # 在主线程取帧（tqsdk 不在后台线程碰）→ 后台只做纯计算 ✓
+        frames = self._strategy_frames_for_chart(symbol, info, cls, path)
+        if not frames:
+            frame = self._strategy_frame(symbol, info, cycle)
+            if frame is not None:
+                frames = [(symbol, frame)]
         try:
-            result = _overlay.run_overlay(frame, cls, name, 60,
-                                          replay=False,
-                                          frames=frames or None)
-        except Exception as error:                               # noqa: BLE001
-            result = {'ok': False, 'error': repr(error)}
+            from .strategy_plan import analyze as _plan
+            contracts = [str(item) for item in
+                         (_plan(path).get('contracts') or []) if str(item)]
+        except Exception:                                        # noqa: BLE001
+            contracts = []
+        known = {str(name) for name, _frame in frames}
+        for contract in contracts:
+            if contract in known:
+                continue
+            try:
+                real = self._resolve_realtime_contract(contract, info)
+            except Exception:                                    # noqa: BLE001
+                real = contract
+            frame = self._strategy_frame(real, info, cycle)
+            if frame is not None:
+                frames.append((real, frame))
+                known.add(real)
+        if not frames:
+            self.push_log(f'只读叠加 {cls.__name__}：当前图表还没有可用 K 线',
+                          'warning')
+            self.push(_protocol.patch_toast('当前图表没有 K 线数据', 'warning'))
+            return
+        main_symbol, main_frame = str(frames[0][0] or symbol), frames[0][1]
+        class_name = str(getattr(cls, '__name__', '') or '策略')
+        key_id = f'{os.path.abspath(path)}|{class_name}'
+        job_key = f'realtime:{page}:{key_id}'
+        jobs = getattr(self, '_overlay_jobs', None)
+        if not isinstance(jobs, dict):
+            jobs = self._overlay_jobs = {}
+        job = int(jobs.get(job_key) or 0) + 1
+        jobs[job_key] = job
+
+        def work() -> None:
+            try:
+                result = _overlay.run_overlay(
+                    main_frame, cls, main_symbol, cycle, replay=False,
+                    overlay=True, frames=frames, params=strategy_params)
+            except Exception as error:                           # noqa: BLE001
+                result = {'ok': False, 'error': repr(error)}
+            self._queue_overlay_result({
+                'kind': 'realtime', 'job_key': job_key, 'job': job,
+                'page': page, 'symbol': symbol, 'main_symbol': main_symbol,
+                'cycle': cycle, 'path': path, 'cls': cls,
+                'class_name': class_name,
+                'strategy_params': strategy_params, 'result': result,
+            })
+
+        background = not os.environ.get('PYTEST_CURRENT_TEST')
+        if background:
+            try:
+                threading.Thread(
+                    target=work, name=f'realtime-overlay-{class_name}',
+                    daemon=True).start()
+                self.push_log(
+                    f'只读叠加 {class_name} 正在后台计算（不跑 next，界面不卡）…',
+                    'info')
+                return
+            except Exception:                                    # noqa: BLE001
+                ...
+        work()
+        self._drain_overlay_results()
+
+    def _apply_realtime_overlay_result(self, item: dict) -> None:
+        from . import strategy_overlay as _overlay
+        job_key = str(item.get('job_key') or '')
+        job = int(item.get('job') or 0)
+        jobs = getattr(self, '_overlay_jobs', None) or {}
+        if job_key and jobs.get(job_key) != job:
+            return
+        result = dict(item.get('result') or {})
+        cls = item.get('cls')
+        path = str(item.get('path') or '')
+        page = str(item.get('page') or '')
+        symbol = str(item.get('symbol') or '')
+        main_symbol = str(item.get('main_symbol') or symbol)
+        cycle = int(item.get('cycle') or 60)
         if not result.get('ok'):
-            message = f'只读叠加 {cls.__name__} 失败：{result.get("error")}'
+            message = (f'只读叠加 {getattr(cls, "__name__", "策略")} 失败：'
+                       f'{result.get("error")}')
             self.push_log(message, 'error')
             self.push(_protocol.patch_toast(message, 'warning'))
             return
-        class_name = str(cls.__name__)
+        class_name = str(getattr(cls, '__name__', '') or
+                         (item.get('class_name') or '策略'))
         abs_path = os.path.abspath(path)
+        strategy_params = item.get('strategy_params')
+        ov_params = (result.get('params') or strategy_params
+                     or _overlay.strategy_params_dict(None, cls))
+        ov_meta = (result.get('paramMeta')
+                   or _overlay.strategy_param_meta(cls, ov_params))
         record = {
-            # `name` 只用于显示；**身份**用下面的 `key` = 绝对路径 + 类名 ✓
             'name': str(result.get('name') or class_name),
             'class': class_name,
             'key': f'{abs_path}|{class_name}',
             'path': path,
             'items': list(result.get('items') or []),
             'groups': dict(result.get('groups') or {}),
-            'symbol': name,
+            'params': dict(ov_params or {}),
+            'paramMeta': dict(ov_meta or {}),
+            'symbol': main_symbol,
+            'page_symbol': symbol,
             'page': page,
+            'cycle': cycle,
+            'runner': result.get('runner'),
+            '_gen': 0,
+            '_seq': 0,
+            '_bar_key': None,
+            '_at': 0.0,
         }
-        overlays = getattr(self, '_local_overlays', None)
-        if overlays is None:
-            overlays = self._local_overlays = {}
-        before = list(overlays.get(page) or [])
-
-        def _same(item: dict) -> bool:
-            """是不是**同一个策略**：`(绝对路径, 类名)` 都相同 ✓
-
-            * 同一个文件 + 同一个类 → 重新加载（替换）；
-            * 同一个文件里的不同类 / 不同文件里的同名类 → 各自独立 ✓
-            （老记录没有 `key` → 按路径 + 类名 / 名字兜底。）
-            """
-            stored = str((item or {}).get('key') or '')
-            if stored:
-                return stored == record['key']
-            item_path = str((item or {}).get('path') or '')
-            item_name = str((item or {}).get('class')
-                            or (item or {}).get('name') or '')
-            return (item_name == class_name
-                    and bool(item_path)
-                    and os.path.abspath(item_path) == abs_path)
-
-        reloaded = any(_same(item) for item in before)
-        store = [item for item in before if not _same(item)]
-        store.append(record)
-        overlays[page] = store
-        # 每一格都重推（指标 + 策略线 + 只读叠加 ✓）
-        cells = dict(getattr(self, '_local_cell_names', {}) or {})
-        for index, csv_name in sorted(cells.items()):
-            self.push(self._local_indicator_payload(str(csv_name), int(index),
-                                                    page=page))
-        if not cells:
-            self.push(self._local_indicator_payload(name, cell, page=page))
+        store = getattr(self, '_realtime_overlays', None)
+        if not isinstance(store, dict):
+            store = self._realtime_overlays = {}
+        before = list(store.get(page) or [])
+        kept = [entry for entry in before
+                if str((entry or {}).get('key') or '') != record['key']]
+        reloaded = len(kept) != len(before)
+        kept.append(record)
+        store[page] = kept
+        info = (self._page_info(page, symbol) if page
+                else self.tabs.setdefault(symbol, {}))
+        self._push_indicator(self.indicator_payload(symbol, page=page), info)
+        self._push_cell_indicators(symbol, info, page=page)
         verb = '已重新加载只读叠加' if reloaded else '已加只读叠加'
         self.push_log(
             f'{verb}：{record["name"]}（{len(record["items"])} 条线，'
-            '只算不交易）', 'success')
+            '后台只算不交易）', 'success')
         self.push(_protocol.patch_toast(
             ('只读叠加已重新加载：' if reloaded else '只读叠加：')
             + str(record['name']), 'success'))
+        if hasattr(self, '_push_strategy_manage_rows'):
+            self._push_strategy_manage_rows()
+
+    def _apply_realtime_overlay_update(self, item: dict,
+                                       defer_push: bool = False) -> None:
+        page = str(item.get('page') or '')
+        key = str(item.get('key') or '')
+        runner = item.get('runner')
+        record = None
+        store = getattr(self, '_realtime_overlays', None) or {}
+        for entry in store.get(page) or []:
+            if str((entry or {}).get('key') or '') == key:
+                record = entry
+                break
+        if not isinstance(record, dict) or record.get('runner') is not runner:
+            return
+        if int(record.get('_gen') or 0) != int(item.get('gen') or 0):
+            return
+        outcome = item.get('outcome') or {}
+        if not outcome.get('ok'):
+            return
+        result = outcome.get('result')
+        if not isinstance(result, dict):
+            return
+        record['items'] = list(result.get('items') or [])
+        record['groups'] = dict(result.get('groups') or {})
+        if result.get('params') is not None:
+            record['params'] = dict(result.get('params') or {})
+        if result.get('paramMeta') is not None:
+            record['paramMeta'] = dict(result.get('paramMeta') or {})
+        symbol = str(item.get('symbol') or record.get('page_symbol') or '')
+        info = (self._page_info(page, symbol) if page
+                else self.tabs.setdefault(symbol, {}))
+        if defer_push:
+            # ★ 第 78 轮：tick 开头先写回记录，等本拍 `_refresh_tabs` /
+            #   `_refresh_page_cell0_sidecars` 的常规补丁把新叠加线一起
+            #   推出去；避免同拍叠加补丁 + 主刷新补丁两条 ✓
+            info['_overlay_pending_push'] = True
+            deferred = getattr(self, '_overlay_deferred_pages', None)
+            if not isinstance(deferred, dict):
+                deferred = self._overlay_deferred_pages = {}
+            deferred[page or f'chart:{symbol}'] = (symbol, info)
+            return
+        self._push_indicator(self.indicator_payload(symbol, page=page), info)
+        self._push_cell_indicators(symbol, info, page=page)
+
+    def _update_realtime_overlays(self, symbol: str, info: dict, frame,
+                                  main_symbol: str = '',
+                                  only_page: str = '') -> None:
+        """实时只读叠加随行情在后台刷新（和指标同频率；不占 GUI 主线程）✓
+
+        覆盖规范页 `chart:X` 与同合约追加页 `chart:X~2`（按页各自维护叠加）✓
+        """
+        store = getattr(self, '_realtime_overlays', None) or {}
+        if not store or frame is None:
+            return
+        now = time.monotonic()
+        interval = self._chart_update_interval_ms() / 1000.0
+        base_page = f'chart:{symbol}'
+        only_page = str(only_page or '')
+        if only_page:
+            # ★ 第 65 轮：早停分支只刷新发生变化的那一页（第 2 页 cell0 独立
+            #   合约 / 周期）→ 不重复碰规范页与其它页 ✓
+            pages = [only_page] if store.get(only_page) else []
+        else:
+            try:
+                pages = [p for p in self._pages_of(symbol)
+                         if store.get(p)] or [base_page]
+            except Exception:                                # noqa: BLE001
+                pages = [base_page]
+            if base_page not in pages and store.get(base_page):
+                pages.insert(0, base_page)
+        for page in pages:
+            records = store.get(page)
+            if not records:
+                continue
+            page_info = (info if page == base_page
+                         else self._page_info(page, symbol))
+            page_layout = (page_info.get('layout') or {}) if isinstance(
+                page_info, dict) else {}
+            layout_syms = [str(item or '') for item in
+                           (page_layout.get('symbols') or [])]
+            page_main = layout_syms[0] if layout_syms and layout_syms[0] \
+                else str(main_symbol or symbol or '')
+            focus = str(page_main or symbol or '')
+            canonical_main = str(main_symbol or symbol or '')
+            # ★ 第 64 轮：第 2 页 cell0 换了别的合约时，不能拿规范页 K 线
+            #   给本页只读叠加做更新（图上是 l2705，叠加却按 l2701 算 ✗）✓
+            try:
+                from .strategy_runner import _same_contract
+            except Exception:                                    # noqa: BLE001
+                def _same_contract(left, right):
+                    return str(left or '') == str(right or '')
+            page_uses_own_frame = bool(
+                page != base_page and page_main and canonical_main
+                and not _same_contract(page_main, canonical_main))
+            for record in list(records):
+                runner = record.get('runner')
+                if runner is None or getattr(runner, '_disposed', False):
+                    continue
+                if now - float(record.get('_at') or 0.0) < interval:
+                    continue
+                rec_symbol = str(record.get('symbol') or focus)
+                use_frame = frame
+                same = _same_contract(rec_symbol, focus)
+                if not same or page_uses_own_frame:
+                    use_frame = self._strategy_frame(
+                        rec_symbol, page_info,
+                        int(record.get('cycle') or
+                            page_info.get('cycle') or info.get('cycle') or 60))
+                if use_frame is None or len(use_frame) == 0:
+                    continue
+                try:
+                    stamp = int(use_frame['datetime'].iloc[-1])
+                    close = round(float(use_frame['close'].iloc[-1]), 6)
+                    bar_key = (stamp, close, len(use_frame))
+                except Exception:                            # noqa: BLE001
+                    continue
+                if record.get('_bar_key') == bar_key:
+                    record['_at'] = now
+                    continue
+                record['_bar_key'] = bar_key
+                record['_at'] = now
+                try:
+                    frames = self._strategy_update_frames(
+                        runner, rec_symbol, page_info, use_frame)
+                except Exception:                            # noqa: BLE001
+                    continue
+                gen = int(record.get('_gen') or 0) + 1
+                record['_gen'] = gen
+                key = str(record.get('key') or '')
+                tab_symbol = str(record.get('page_symbol') or symbol)
+
+                def done(outcome, page_ref=page, key_ref=key, run=runner,
+                         gen_ref=gen, symbol_ref=tab_symbol,
+                         rec_symbol_ref=rec_symbol):
+                    self._queue_overlay_result({
+                        'kind': 'realtime_update', 'page': page_ref,
+                        'key': key_ref, 'runner': run, 'gen': gen_ref,
+                        'symbol': symbol_ref, 'rec_symbol': rec_symbol_ref,
+                        'outcome': outcome,
+                    })
+
+                try:
+                    seq = runner.submit_live_update(frames, done)
+                except Exception:                            # noqa: BLE001
+                    seq = 0
+                if seq:
+                    record['_seq'] = int(seq)
+
+    def _remove_realtime_overlay(self, name: str = '', page: str = '') -> bool:
+        store = getattr(self, '_realtime_overlays', None) or {}
+        pages = [str(page)] if page else list(store)
+        removed = False
+        touched = []
+        removed_jobs = []
+        for key in pages:
+            records = list(store.get(key) or [])
+            kept = []
+            for item in records:
+                same = bool(name) and (
+                    str(item.get('key') or '') == name
+                    or (not item.get('key')
+                        and str(item.get('name') or '') == name))
+                if same:
+                    removed = True
+                    rec_key = str(item.get('key') or '')
+                    if rec_key:
+                        removed_jobs.append(
+                            f'realtime:{key}:{rec_key}')
+                    runner = item.get('runner')
+                    if runner is not None and callable(
+                            getattr(runner, 'dispose', None)):
+                        try:
+                            runner.dispose()
+                        except Exception:                    # noqa: BLE001
+                            ...
+                else:
+                    kept.append(item)
+            if kept:
+                store[key] = kept
+            else:
+                store.pop(key, None)
+            if len(kept) != len(records):
+                touched.append(key)
+        if not removed:
+            return False
+        for key in touched:
+            if not removed_jobs:
+                self._invalidate_overlay_jobs(key)
+            else:
+                self._invalidate_overlay_job_keys(
+                    [item for item in removed_jobs
+                     if item.startswith(f'realtime:{key}:')])
+            symbol = key[len('chart:'):] if key.startswith('chart:') else ''
+            if symbol:
+                try:
+                    info = self._page_info(key, symbol)
+                    # 第 79 轮：已删的叠加不再参与本拍延迟兜底推送 ✓
+                    if isinstance(info, dict):
+                        info.pop('_overlay_pending_push', None)
+                except Exception:                                # noqa: BLE001
+                    ...
+            self.push(self.indicator_payload(symbol, page=key))
+            if symbol:
+                try:
+                    info = self._page_info(key, symbol)
+                    self._push_cell_indicators(symbol, info, page=key)
+                except Exception:                                # noqa: BLE001
+                    ...
+        if hasattr(self, '_push_strategy_manage_rows'):
+            self._push_strategy_manage_rows()
+        return True
 
     def _security_provider_frame(self, target: str, cycle: int,
                                  length: int, field: str):
@@ -3276,11 +4613,36 @@ class LocalDataCommands:
             return frame
         return provider
 
+    def _local_strategy_job_key(self, name: str, page: str = '') -> str:
+        """本地策略后台任务 key：有页签 id 就用页签 id，否则退回 CSV 名 ✓
+
+        多开本地图表加载同一份 CSV 时，各页任务互不覆盖；旧调用方（page=''）
+        仍用 CSV 名，保持兼容 ✓
+        """
+        return str(page or name or '')
+
+    def _cancel_local_strategy_jobs(self, *keys) -> None:
+        """作废本地策略后台任务 + 清理完成标记（删除 / 换策略 / 清页时调用）✓"""
+        jobs = getattr(self, '_local_strategy_jobs', None)
+        done = getattr(self, '_local_strategy_done', None)
+        for raw in keys:
+            key = str(raw or '')
+            if not key:
+                continue
+            if isinstance(jobs, dict):
+                jobs.pop(key, None)
+            if isinstance(done, dict):
+                done.pop(key, None)
+
     def _remove_local_strategy(self, target: str) -> bool:
         """删本地图表策略：**同一策略的所有合约格**一起删（指标保留）✓"""
         target = str(target or '')
         strategies = getattr(self, '_local_strategies', {}) or {}
         record = strategies.get(target) or {}
+        # ★ 第 83 轮：即使策略还没算完（`_local_strategies` 无记录），
+        #   删除也要先作废该页 / 该 CSV 的后台任务，避免删完又被回调加回来 ✓
+        self._cancel_local_strategy_jobs(
+            target, self._local_page_of(target) if target else '')
         if not record:
             # ★ 老行 / 直接传 CSV 名或策略名：按记录内容找一条 ✓
             for candidate in strategies.values():
@@ -3318,10 +4680,10 @@ class LocalDataCommands:
         if label:
             runners.pop(label, None)
         # 作废还在后台计算的「加到图表」任务，避免删完又被回调加回来 ✓
-        jobs = getattr(self, '_local_strategy_jobs', {}) or {}
+        cancel_keys = list(csv_names) + list(removed)
+        cancel_keys.extend(p for p in removed_pages.values() if p)
+        self._cancel_local_strategy_jobs(*cancel_keys)
         for name in csv_names:
-            jobs.pop(name, None)
-            getattr(self, '_local_strategy_done', {}).pop(name, None)
             try:
                 self.local_store().set_strategy(name, None)
             except Exception:                                # noqa: BLE001
@@ -3341,24 +4703,23 @@ class LocalDataCommands:
                 self.push(self._local_indicator_payload(
                     name, 0, page=removed_pages.get(str(removed[0])) or ''))
         self.push_log(f'已删除本地图表策略：{label or target}', 'info')
+        if hasattr(self, '_push_strategy_manage_rows'):
+            self._push_strategy_manage_rows()
         return True
 
     @staticmethod
     def _base_indicator_entries(entries: list) -> list:
-        """布局里存的是**线条 key**（`pta_sma:sma` / `tv:X:trend`），
-        计算指标时要用目录/基础 key；同名指标的多条线合并成一份参数。
+        """布局里存的是**指标级 / 线条级 key**，统一还原成目录基础 key。
 
-        例：`pta_adx:adxx / pta_adx:adxr ...` → 一条 `pta_adx`。
-        样式仍由原始线条 entry 单独应用，不丢颜色 / 显隐 ✓。
-
-        ★ 内置 6 个的线 key（`KDJ_K` / `MA20` / `RSI14` / `BOLL20UP` /
-          `MACD_DIF`）也还原成目录 key（`KDJ` / `MA` / `RSI` / `BOLL` /
-          `MACD`）—— 以前只剥冒号，`KDJ_K` 原样留着 → 算不出来 ✓
+        * 同一指标的多条线（`pta_adx:adxx / pta_adx:adxr` 或内置
+          `KDJ_K / KDJ_D / KDJ_J`）合并成一份配置；
+        * **同名同参数的多实例**（如 3 根 `kand.sma`，第 2/3 个带
+          `uid=2/3` 或旧布局里重复的同一个 key）必须全部保留，不能
+          去重成 1 个 —— 保存布局要按原图表的每个指标实例完整保存 ✓
         """
         from . import indicators as _ind
         builtin = _ind.known_keys()
-        out = []
-        seen = set()
+        parsed = []
         for entry in entries or []:
             if not isinstance(entry, dict):
                 continue
@@ -3368,6 +4729,9 @@ class LocalDataCommands:
             if raw.startswith(('editor:', 'st:', 'rl:', 'research:')):
                 continue
             key, uid = _indicator_split(raw)
+            # 前端布局保存会单独带 uid（key 只存基础 key）；优先取它 ✓
+            if not uid:
+                uid = str(entry.get('uid') or '').strip()
             if key.startswith('tv:'):
                 base = ':'.join(key.split(':')[:2])
             elif key.startswith('pi:'):
@@ -3376,22 +4740,64 @@ class LocalDataCommands:
                         if key.count(':') >= 2 else key)
             else:
                 base = key.split(':', 1)[0]
-                line_base, line_params = _IndicatorCommands._builtin_line_key(base, builtin)
+                line_base, line_params = _IndicatorCommands._builtin_line_key(
+                    base, builtin)
                 if line_base:
                     base = line_base
                     if line_params and not (entry.get('params') or {}):
                         record_params = dict(entry.get('params') or {})
                         record_params.update(line_params)
                         entry = {**entry, 'params': record_params}
-            ident = (base, uid)
-            if ident in seen:
-                continue
-            record = dict(entry)
-            record['key'] = base
+            parsed.append({
+                'base': base,
+                'uid': str(uid or ''),
+                'raw': raw.strip().lower(),
+                'entry': entry,
+            })
+        used_uids: dict[str, set] = {}
+        for item in parsed:
+            base, uid = item['base'], item['uid']
+            bucket = used_uids.setdefault(base, set())
             if uid:
-                record['uid'] = uid
+                bucket.add(uid)
+        out = []
+        seen: set = set()
+        raw_seen: dict[str, set] = {}
+        for item in parsed:
+            base, uid, raw = item['base'], item['uid'], item['raw']
+            record = dict(item['entry'])
+            if uid:
+                ident = (base, uid)
+                if ident in seen:
+                    continue
+                seen.add(ident)
                 record['key'] = f'{base}#{uid}'
-            seen.add(ident)
+                record['uid'] = uid
+                out.append(record)
+                continue
+            raws = raw_seen.setdefault(base, set())
+            if raw in raws:
+                # 同一个 key 重复出现 = 同名同参数的另一个实例：
+                # 按原图表的实例顺序补上 #2 / #3 …，不能丢掉 ✓
+                bucket = used_uids.setdefault(base, set())
+                number = 2
+                while str(number) in bucket:
+                    number += 1
+                new_uid = str(number)
+                bucket.add(new_uid)
+                seen.add((base, new_uid))
+                record['key'] = f'{base}#{new_uid}'
+                record['uid'] = new_uid
+                out.append(record)
+                continue
+            if raws:
+                # 同一指标的其它**线条** key（如 MACD_DIF / MACD_DEA）：
+                # 配置合并成一份，样式仍由原始 entry 处理（沿用旧行为）✓
+                continue
+            raws.add(raw)
+            seen.add((base, ''))
+            record['key'] = base
+            record.pop('uid', None)
             out.append(record)
         return out
 
@@ -3463,6 +4869,12 @@ class LocalDataCommands:
         names.update(str(item) for item in source if item)
         if page:
             names.add(str(page))          # 按「页」存的策略记录 ✓
+        # ★ 第 83 轮：清页 / 换策略时先作废本页后台任务（即使旧策略还没
+        #   算完、`_local_strategies` 无记录，也要作废）✓
+        cancel_keys = set(names)
+        if page:
+            cancel_keys.add(self._local_strategy_job_key(name, page))
+        self._cancel_local_strategy_jobs(*cancel_keys)
         strategies = getattr(self, '_local_strategies', {}) or {}
         removed = [item for item in names if item in strategies]
         if not removed:
@@ -3779,13 +5191,30 @@ class LocalDataCommands:
         store_all = getattr(self, '_local_overlays', {}) or {}
         targets = [str(page)] if page else list(store_all)
         removed = False
+        removed_jobs = []
         for key in targets:
             records = list(store_all.get(key) or [])
-            kept = [item for item in records
-                    if name and not (
-                        str(item.get('key') or '') == name
-                        or (not item.get('key')
-                            and str(item.get('name') or '') == name))]
+            kept = []
+            for item in records:
+                same = bool(name) and (
+                    str(item.get('key') or '') == name
+                    or (not item.get('key')
+                        and str(item.get('name') or '') == name))
+                if same:
+                    removed = True
+                    path = str(item.get('path') or '')
+                    cls = str(item.get('class') or item.get('name') or '')
+                    raw_paths = {path, os.path.abspath(path)} \
+                        if path else set()
+                    for path_value in raw_paths:
+                        removed_jobs.append(
+                            f'local:{key}:{path_value}|{cls}')
+                    rec_key = str(item.get('key') or '')
+                    if rec_key:
+                        removed_jobs.append(
+                            f'local-refresh:{key}:{rec_key}')
+                else:
+                    kept.append(item)
             if len(kept) != len(records):
                 removed = True
             if kept:
@@ -3794,10 +5223,17 @@ class LocalDataCommands:
                 store_all.pop(key, None)
         if not removed:
             return False
+        if removed_jobs:
+            self._invalidate_overlay_job_keys(removed_jobs)
+        else:
+            for key in targets:
+                self._invalidate_overlay_jobs(key)
         cells = dict(getattr(self, '_local_cell_names', {}) or {})
         for index, csv_name in sorted(cells.items()):
             self.push(self._local_indicator_payload(str(csv_name), int(index),
                                                     page=page))
+        if hasattr(self, '_push_strategy_manage_rows'):
+            self._push_strategy_manage_rows()
         return True
 
     def _local_page_snapshot(self, page: str = '') -> dict:
@@ -3863,7 +5299,13 @@ class LocalDataCommands:
     def _cell_symbol(self, page: str, cell) -> str:
         """某页第 N 格的合约（没有布局 / 越界 → 页签合约 ✓）"""
         tab_symbol = self._page_symbol(page)
-        info = self.tabs.get(tab_symbol) or {}
+        # ★ 第 70 轮：同合约多页各自有自己的布局 —— 以前只读规范页
+        #   `tabs[tab]` 的单格布局，第 2 页左右布局取 cell1 也拿到主合约 ✗
+        page = str(page or '')
+        if page and page != f'chart:{tab_symbol}':
+            info = self._page_info(page, tab_symbol) or {}
+        else:
+            info = self.tabs.get(tab_symbol) or {}
         symbols = [str(item or '')
                    for item in ((info.get('layout') or {}).get('symbols') or [])]
         try:
@@ -4009,7 +5451,14 @@ class LocalDataCommands:
     def _cell_index_of(self, page: str, symbol: str) -> int:
         """某合约在**这一页的第几格**（多布局；找不到 → 0）✓"""
         tab_symbol = self._page_symbol(page)
-        info = self.tabs.get(tab_symbol) or {}
+        # ★ 第 70 轮：第 2 页左右布局的焦点格索引要按**该页布局**取；
+        #   以前读规范页单格布局 → 焦点切到 cell1 后 `_account_patch` 仍算
+        #   cell=0 → 前端多格路由丢弃该补丁（退出回放后账户卡恢复不了 ✗）✓
+        page = str(page or '')
+        if page and page != f'chart:{tab_symbol}':
+            info = self._page_info(page, tab_symbol) or {}
+        else:
+            info = self.tabs.get(tab_symbol) or {}
         layout = info.get('layout') or {}
         symbols = [str(item or '') for item in (layout.get('symbols') or [])]
         return symbols.index(symbol) if symbol in symbols else 0

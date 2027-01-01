@@ -31,7 +31,34 @@ class UICommands:
         'worker_restart': '_on_worker_restart',
         'ui_state': '_on_ui_state',
         'ui_stall': '_on_ui_stall',
+        'window_action': '_on_window_action',
     }
+
+    def _on_window_action(self, payload=None) -> dict[str, Any]:
+        """桌面窗口按钮（顶栏 最小化 / 最大化·还原 / 关闭 / 拖动 / 缩放）✓"""
+        payload = payload if isinstance(payload, Mapping) else {}
+        action = str(payload.get('action') or '').strip().lower()
+        window = getattr(self, '_window', None)
+        if window is None:
+            return {'ok': False, 'reason': 'no-window'}
+        try:
+            if action == 'minimize':
+                handled = window.minimize()
+            elif action in ('toggle_maximize', 'maximize_or_restore'):
+                handled = window.toggle_maximize()
+            elif action == 'close':
+                handled = window.request_close()
+            elif action == 'drag':
+                handled = window.begin_system_move()
+            elif action == 'resize':
+                handled = window.begin_system_resize(
+                    str(payload.get('edge') or ''))
+            else:
+                return {'ok': False, 'reason': 'unknown-action'}
+            return {'ok': True, 'action': action,
+                    'handled': bool(handled)}
+        except Exception as error:                           # noqa: BLE001
+            return {'ok': False, 'reason': repr(error)}
 
     def _on_client_perf(self, payload=None):
         """前端端到端指标上报（longtask / rAF lag / source-to-screen）✓"""
@@ -227,7 +254,10 @@ class UICommands:
 
         def work() -> None:
             try:
-                from .worker import shared_worker, start_worker_patrol
+                from .worker import (
+                    DEFAULT_PREWARM_MODULES, shared_worker,
+                    start_worker_patrol,
+                )
 
                 def prewarm(name: str, modules: tuple, timeout: float) -> None:
                     try:
@@ -267,11 +297,12 @@ class UICommands:
                     except Exception:                            # noqa: BLE001
                         ...
 
-                # compute worker：首帧指标只需要 pandas + 轻量内置指标
+                # compute worker：首帧指标 + 完整库（pta_ha 等走 numba/pandas_ta）
+                # ★ scipy.linalg / numba / pandas_ta 必须在 worker 主线程预导入，
+                #   否则 Windows 线程池首次加载会卡 20~60s ✓
                 threading.Thread(
                     target=prewarm,
-                    args=('compute',
-                          ('pandas', 'minibt.desk.indicators'), 60.0),
+                    args=('compute', tuple(DEFAULT_PREWARM_MODULES), 60.0),
                     name='desk-warm-compute', daemon=True).start()
 
                 # strategy worker：quantstats / scipy 较慢（~4s），延后再
@@ -438,10 +469,23 @@ class UICommands:
         if now < float(getattr(self, '_index_next_at', 0.0)):
             return
         # ★ 没连行情源时**不要**建索引（用户实测：离线也刷「共 5577 个」✗）：
-        #   索引靠 tqsdk 全市场合约字典，没连接时只能拿到本地缓存，
-        #   白跑一遍还占着 tick 的时间；连上以后 `_run_after_connect()` 会再触发 ✓
-        feed = self.current_feed()
-        if feed is None or not feed.available():
+        #   索引靠各行情源本地合约字典，没连接时只能拿到本地缓存，
+        #   白跑一遍还占着 tick 的时间；连上以后搜索会再触发 ✓
+        # ★ 不能只看 `current_feed()`：报价页筛选停在期货时，只登录了
+        #   加密 / 股票的人也会被当成「没连行情源」→ 索引永远建不完 ✗
+        feeds = list(getattr(self, 'feeds', []) or [])
+        available = False
+        for item in feeds:
+            if getattr(item, 'kind', '') not in ('futures', 'ctp',
+                                                  'stocks', 'crypto'):
+                continue
+            try:
+                if getattr(item, 'available', lambda: False)():
+                    available = True
+                    break
+            except Exception:                                    # noqa: BLE001
+                continue
+        if not available:
             self._symbol_building = False
             self._index_jobs = None
             self.push_log_once(
@@ -1294,8 +1338,19 @@ class UICommands:
         if now - self._dock_at < 1.0:
             return
         self._dock_at = now
+        state = getattr(self, 'ui_state', None) or {}
+        active_page = str(state.get('page') or '')
+        active_symbol = str(state.get('symbol') or '')
+        if not active_page and active_symbol:
+            active_page = f'chart:{active_symbol}'
+        page_at = getattr(self, '_dock_page_at', None)
+        if not isinstance(page_at, dict):
+            page_at = self._dock_page_at = {}
         # ★ 每个页签按**自己的**账户 key 推（标题 / 数值都各归各 ✓）
         #   同合约多页（`chart:X~2`）也要逐页推，不能只推规范页 ✗
+        #   非当前页最多 2.5 秒一轮、每拍最多补 3 页（避免 6 tab × 3 页
+        #   每秒全量查账户表把 api 锁占满）✓
+        budget = 3
         for symbol in list(self.tabs)[:6]:
             pages = [f'chart:{symbol}']
             try:
@@ -1303,12 +1358,38 @@ class UICommands:
                           if str(item) != f'chart:{symbol}']
             except Exception:                                    # noqa: BLE001
                 ...
+            first_tab = symbol == next(iter(self.tabs), '')
             for page in pages[:3]:
-                self.push(self._account_patch(symbol, page))
-        # ★ 挂单线：看盘窗口里每个 tab 的合约都推一次（上限 6 个 ✓）
+                is_active = bool(
+                    page == active_page
+                    or (not active_page and first_tab
+                        and page == f'chart:{symbol}'))
+                last = float(page_at.get(page) or 0.0)
+                if not is_active:
+                    if now - last < 2.5:
+                        continue
+                    if budget <= 0:
+                        continue
+                    budget -= 1
+                page_at[page] = now
+                try:
+                    payload = self._account_patch(
+                        symbol, page, tables_ttl=3.0)
+                except TypeError:
+                    payload = self._account_patch(symbol, page)
+                self.push(payload)
+        # ★ 挂单线：当前页每秒；其余 tab 每 3 秒轮转（减少 api 锁占用 ✓）
+        order_at = getattr(self, '_dock_order_at', None)
+        if not isinstance(order_at, dict):
+            order_at = self._dock_order_at = {}
         for symbol in list(self.tabs)[:6]:
             if symbol in self.replay_symbols:
                 continue
+            is_active = bool(active_symbol and symbol == active_symbol)
+            last = float(order_at.get(symbol) or 0.0)
+            if not is_active and now - last < 3.0:
+                continue
+            order_at[symbol] = now
             self._push_orders(symbol)
 
 
@@ -1583,8 +1664,10 @@ class UICommands:
             return entry[1]
         encoded = encode_frame(frame)
         cache[str(key or '')] = (sig, encoded)
-        if len(cache) > 64:
-            for stale in list(cache)[:-48]:
+        # ★ 整帧编码缓存只为 worker 增量传输服务，每帧可能数百 KB～几 MB；
+        #   从 64 份收紧到 12 份（保留最近 8 份），不影响计算结果 ✓
+        if len(cache) > 12:
+            for stale in list(cache)[:-8]:
                 cache.pop(stale, None)
         return encoded
 

@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 
 from . import protocol as _protocol
 from . import symbols as _symbols
-from .feeds import FuturesFeed, StockFeed, pick_feed
+from .feeds import FuturesFeed, StockFeed, api_lock, pick_feed
 from .i18n import LocalizedText, t
 
 
@@ -189,6 +189,90 @@ class LoginCommands:
             '；新开实时图表跟随此账户）', 'info')
         return key
 
+    def _retire_feed(self, old) -> None:
+        """安全关闭旧行情源：绝不与后台行情泵线程并发 `close()` ✓"""
+        if old is None:
+            return
+        api = getattr(old, 'api', None)
+        if api is None:
+            return
+        lock = api_lock(api)
+        acquired = False
+        try:
+            acquired = lock.acquire(timeout=0.25)
+        except Exception:                                    # noqa: BLE001
+            acquired = False
+        if not acquired:
+            # 行情泵正在这条旧连接里 wait_update（或它卡住了）→ 交给泵线程
+            # 在释放锁后自行关闭；主线程绝不能在锁外 close 抢跑 ✗
+            queue = getattr(self, '_retired_feeds', None)
+            if not isinstance(queue, list):
+                queue = self._retired_feeds = []
+            if old not in queue:
+                queue.append(old)
+            try:
+                self.push_log('旧天勤连接仍在被行情泵使用，稍后自动关闭', 'warning')
+            except Exception:                                # noqa: BLE001
+                ...
+            return
+        try:
+            old.close()
+        except Exception as error:                               # noqa: BLE001
+            try:
+                self.push_log(f'关闭旧天勤连接失败：{error!r}', 'warning')
+            except Exception:                                    # noqa: BLE001
+                ...
+        finally:
+            if acquired and lock is not None:
+                try:
+                    lock.release()
+                except Exception:                                # noqa: BLE001
+                    ...
+
+    def _close_retired_feeds(self) -> None:
+        """行情泵每次循环顺手回收已摘下来的旧连接（非阻塞）✓"""
+        queue = getattr(self, '_retired_feeds', None)
+        if not isinstance(queue, list) or not queue:
+            return
+        remain = []
+        for old in list(queue):
+            api = getattr(old, 'api', None)
+            if api is None:
+                continue
+            lock = api_lock(api)
+            acquired = False
+            try:
+                acquired = lock.acquire(blocking=False)
+            except Exception:                                    # noqa: BLE001
+                acquired = False
+            if not acquired:
+                remain.append(old)
+                continue
+            try:
+                old.close()
+            except Exception:                                # noqa: BLE001
+                ...
+            finally:
+                try:
+                    lock.release()
+                except Exception:                                # noqa: BLE001
+                    ...
+        self._retired_feeds = remain
+
+    def _close_old_futures_connection(self) -> None:
+        """新天勤连接建好后立刻关旧 TqApi（避免同账号双会话抢行情）✓
+
+        用户 2026-12-31 实测：重连后右侧行情源 live、账户推送正常，但
+        行情报价 / K 线只拿到登录瞬间快照就冻结。旧连接在新连接建立后
+        仍保持登录到下一拍 `_after_connect` 才关，同账号双会话会干扰
+        新连接 md 行情订阅。这里在新 `TqApi` 成功后马上关旧连接；若
+        新连接失败则不会走到这里，旧连接仍保留（不把用户踢下线）✓
+        """
+        old = getattr(self, 'futures', None)
+        if old is None:
+            return
+        self._retire_feed(old)
+
     def _after_connect(self, kind: str, text: str,
                        recovered: bool = False) -> None:
         """连上行情源之后：菜单 / 首页 / 报价 / 图表 / 账户 全刷一遍 ✓
@@ -213,6 +297,13 @@ class LoginCommands:
         if recovered:
             text = f'已恢复：{text}'
         if kind == 'futures':
+            # ★ 刷新中国期货节假日表（后台线程，失败不影响连接）：
+            #   节假日没有新行情，不能把“休市无数据”误判为连接僵死而重连 ✓
+            try:
+                from . import cn_holidays as _cn_holidays
+                _cn_holidays.ensure_loaded_async()
+            except Exception:                                    # noqa: BLE001
+                ...
             # ★ 按身份恢复"当前账户"（例如之前停在实盘 → 重连后仍是实盘 ✓）
             identity = str(getattr(self, '_preferred_identity', '') or '')
             view = self.account_view()
@@ -227,6 +318,9 @@ class LoginCommands:
             self._apply_futures_login_default_account(
                 bool(getattr(self, '_real_login', False)))
         self._reorder_feeds()          # 新源接入后按优先级重排（天勤优先 ✓）
+        # ★ 行情源集合变了（例如刚登录加密 / 换账户）→ 允许下一次搜索
+        #   重新跑增量索引，把新行情源的合约补进全市场索引 ✓
+        self._symbol_refresh_at = 0.0
         self.push(_protocol.patch_markets(self.market_map()))
         # ★ 右侧「行情源状态」立刻变成 live / 刷新（固定 5 个登录接口）✓
         try:
@@ -268,7 +362,7 @@ class LoginCommands:
         self._old_feed_pending = None
         if old_feed is not None:
             try:
-                old_feed.close()
+                self._retire_feed(old_feed)
             except Exception as error:                           # noqa: BLE001
                 print(f'[desk] 关闭旧行情源失败: {error!r}')
             self.push_log(
@@ -283,20 +377,35 @@ class LoginCommands:
                 seen.clear()
             self._book_at = 0.0
             self._push_book_watch(force=True)
-        if self.tabs:
+        if kind == 'futures' or self.tabs:
             # ★ 离线时打开的图要补数据，但**不要**在这里同步拉（用户实测：
             #   登录后界面卡 1~2 分钟 ✗）。这里只把状态标脏，`_refresh_tabs`
             #   下一拍各自全量重推 —— 每拍只处理一个 tab，界面保持响应 ✓
-            for info in self.tabs.values():
+            # ★ 2026-12-31：多布局页的状态放在 `_page_infos`，以前只清 `tabs`
+            #   → 自动 / 手动重连完成后页面还留着“行情断开”标记，永远不再取数 ✗
+            stores: list[dict] = []
+            for holder in (getattr(self, 'tabs', None),
+                           getattr(self, '_page_infos', None)):
+                if isinstance(holder, dict):
+                    stores.extend(info for info in holder.values()
+                                  if isinstance(info, dict))
+            for info in stores:
                 try:
                     self._reset_kline_state(info or {})
-                    if isinstance(info, dict):
-                        for key in ('_cell_state', '_cell_feed_ver',
-                                    '_cell_cheap_state', '_cell_ind_at'):
-                            info.pop(key, None)
-                        self._reset_disconnected_info(info)
+                    for key in ('_cell_state', '_cell_feed_ver',
+                                '_cell_cheap_state', '_cell_ind_at',
+                                '_kline_feed_ver', '_kline_checked_at',
+                                '_kline_cheap_state', '_market_status_sig'):
+                        info.pop(key, None)
+                    self._reset_disconnected_info(info)
                 except Exception:                            # noqa: BLE001
                     ...
+            # ★ 断线暂停标记全部解除（页面下一拍重新取数；状态条在拿到
+            #   有效数据后自然从「行情断开」恢复为 live ✓）
+            try:
+                self._clear_market_disconnected_tabs(kind)
+            except Exception:                                # noqa: BLE001
+                ...
             self.push_log('已连上行情：图表正在后台补齐数据…', 'info')
 
     def _run_connect(self) -> None:
@@ -351,6 +460,9 @@ class LoginCommands:
                 else:
                     target = TqKq()
                 api = TqApi(target, auth=auth)
+                # ★ 新连接已成功 → 立刻关掉旧 TqApi（避免同账号双会话抢行情）✓
+                #   失败时不会走到这里，旧连接仍保留 ✓
+                self._close_old_futures_connection()
                 # ★ 登录后把**账户列表**记一行：多账户下"下单到底用哪个实例"
                 #   全靠它对齐（排查"界面显示模拟、实际下到实盘" ✓）
                 try:
@@ -377,7 +489,7 @@ class LoginCommands:
                     params.get('_preferred_identity') or '')
                 self._preferred_account_index = (
                     1 if params.get('real') else 0)
-                # ★ 换账户：先记下旧 feed（**主线程**再 close，别跨线程碰 tqsdk ✗）
+                # ★ 换账户：先记下旧 feed（已在新连接建好后提前 close，幂等 ✓）
                 old_feed = self.futures
                 self.accounts = None
                 feed = FuturesFeed(api, 'futures')
@@ -680,14 +792,24 @@ class LoginCommands:
             'password': password if payload.get('remember') else '',
         })
         # ★ 落盘后把"记住的内容"推回前端 → 再打开登录框一定有数据 ✓
-        self.push(_protocol.patch_login('futures', 'info',
-                                        saved=self.login_payload('futures')))
+        #   ⚠ 这里只是界面回显，**不能**因为 keyring / 前端推送异常阻断重连：
+        #   以前 `login_payload()` 抛错会让 `_on_connect_futures` 半途异常，
+        #   自动重连只会停在 connecting（`retry_at=None`）不再发起 ✓
+        try:
+            self.push(_protocol.patch_login(
+                'futures', 'info', saved=self.login_payload('futures')))
+        except Exception:                                    # noqa: BLE001
+            ...
         if not username:
             self._login_failed('futures', '请填写天勤**用户名**（手机号 / 邮箱）')
             return
         if not password:
             self._login_failed('futures', '请填写天勤**登录密码**')
             return
+        try:
+            self._futures_creds_invalid = False
+        except Exception:                                    # noqa: BLE001
+            ...
         if real:
             missing = []
             if not broker:
@@ -743,9 +865,21 @@ class LoginCommands:
         login_values['_fp'] = new_fp
         login_values['_switch'] = switch
         # 换账户前把"当前选中的账户"记下来 → 重连后按身份恢复 ✓
-        login_values['_preferred_identity'] = self.current_account_identity()
+        try:
+            preferred_identity = self.current_account_identity()
+        except Exception:                                    # noqa: BLE001
+            preferred_identity = str(
+                getattr(self, '_preferred_identity', '') or '')
+        login_values['_preferred_identity'] = preferred_identity
+        # ★ 先登记凭据 + 待连接任务，再做日志 / 健康状态 / 前端推送：
+        #   后面的界面侧异常不能拖死真正的重连 ✓
         self._login_futures = dict(login_values)
-        self._login_saved('futures', login_values)
+        self._futures_creds_invalid = False
+        self._connect_pending = ('futures', dict(login_values))
+        try:
+            self._login_saved('futures', login_values)
+        except Exception:                                    # noqa: BLE001
+            ...
         try:
             self._note_feed_health(
                 'futures', 'recovering' if switch else 'connecting',
@@ -755,14 +889,19 @@ class LoginCommands:
                 scope='network' if force else 'source')
         except Exception:                                    # noqa: BLE001
             ...
-        self.push(_protocol.patch_login('futures', 'pending',
-                                        text='正在登录天勤…（首次连接要 3~10 秒）'))
-        self.push_log(f'正在登录天勤：{username}', 'info')
+        try:
+            self.push(_protocol.patch_login('futures', 'pending',
+                                            text='正在登录天勤…（首次连接要 3~10 秒）'))
+        except Exception:                                    # noqa: BLE001
+            ...
+        try:
+            self.push_log(f'正在登录天勤：{username}', 'info')
+        except Exception:                                    # noqa: BLE001
+            ...
         # ★ **必须建在主线程**：tqsdk 的 TqApi 只能在创建它的线程里用，
         #   `close()` 还不能在协程里调用（用户实测：登录后数据不更新 +
         #   「不能在协程中调用 close」✗）。这里只登记，真正连接由 tick 执行 ✓
         # ★ 连带指纹 / 切换标记 / 首选账户身份一起交给登录线程 ✓
-        self._connect_pending = ('futures', dict(login_values))
 
     def _on_connect_xtp(self, payload) -> None:
         """连接 XTP 股票柜台（**只做交易**；行情仍用富途 ✓）
@@ -1548,26 +1687,91 @@ class LoginCommands:
             return t('期货行情未登录（请先登录天勤 / CTP）')
         return ''
 
-    def _reconnect_feed(self, feed) -> None:
-        """重连一路行情源（目前只处理天勤期货：复用保存的登录信息 ✓）"""
+    def _reconnect_feed(self, feed) -> bool:
+        """重连一路行情源（天勤期货复用保存的登录信息）✓
+
+        返回 True 表示已排入 `_connect_pending`；返回 False 表示这次重连
+        **没能发起**（缺凭据 / 登记异常），调用方必须继续推进重试状态，
+        不能把状态留在 connecting + retry_at=None 的“假死”状态 ✓
+        """
         kind = str(getattr(feed, 'kind', '') or '')
         if kind != 'futures':
-            return
+            return True
         values = dict(getattr(self, '_login_futures', None) or {})
-        if not values.get('username'):
-            return
-        if not values.get('password'):
+        # ★ 内存里的登录信息缺失（例如旧版本升级 / 只从磁盘恢复了登录）时，
+        #   回退到 desk_login.json + keyring / 前端保存的凭据，而不是静默 return ✗
+        if not values.get('username') or not values.get('password'):
+            try:
+                saved = dict(self.login_payload('futures') or {})
+            except Exception:                                # noqa: BLE001
+                saved = {}
+            if not values.get('username') and saved.get('username'):
+                values.update({
+                    key: saved.get(key) for key in (
+                        'username', 'password', 'real', 'broker', 'account',
+                        'trade_password', 'remember', 'auto_login')
+                    if saved.get(key) not in (None, '')})
+            for key in ('password', 'trade_password', 'remember', 'auto_login',
+                        'real', 'broker', 'account'):
+                if values.get(key) in (None, '') and saved.get(key) not in (None, ''):
+                    values[key] = saved.get(key)
+        if not values.get('password') and values.get('username'):
             try:
                 from . import credentials as _credentials
                 values['password'] = _credentials.load(
-                    'futures', str(values['username'])) or ''
+                    'futures', str(values['username']).strip()) or ''
             except Exception:                                # noqa: BLE001
                 ...
-        if not values.get('password'):
-            return
+        username = str(values.get('username') or '').strip()
+        password = str(values.get('password') or '')
+        if not username or not password:
+            why = ('缺少天勤用户名，无法自动重连' if not username
+                   else '缺少天勤登录密码，无法自动重连')
+            reason = f'{why}，请在「登录 → 期货」重新登录'
+            try:
+                self._futures_creds_invalid = True
+            except Exception:                                # noqa: BLE001
+                ...
+            try:
+                self.push_log(reason, 'warning')
+            except Exception:                                # noqa: BLE001
+                ...
+            try:
+                self._note_feed_health(
+                    'futures', 'failed', reason=reason,
+                    remedy='请重新输入天勤密码并登录（自动重连暂停）',
+                    retry_at=None, scope='source', error=why,
+                    attempt=0, auto_retry=False)
+            except Exception:                                # noqa: BLE001
+                ...
+            try:
+                self.push({'type': 'open_login', 'kind': 'futures',
+                           'error': reason, 'at': time.time()})
+            except Exception:                                # noqa: BLE001
+                ...
+            return False
+        values['username'] = username
+        values['password'] = password
         values['force'] = True          # 同一个账户也要重连 ✓
+        try:
+            self._login_futures = dict(values)
+        except Exception:                                    # noqa: BLE001
+            ...
+        pending_before = getattr(self, '_connect_pending', None)
         # ★ 建 TqApi 必须在主线程：这里只登记，`tick()` 里 `_run_connect` 执行 ✓
-        self._on_connect_futures(values)
+        try:
+            self._on_connect_futures(values)
+        except Exception as error:                           # noqa: BLE001
+            try:
+                self.push_log(f'登记天勤重连失败：{error!r}', 'warning')
+            except Exception:                                # noqa: BLE001
+                ...
+            return bool(getattr(self, '_connect_pending', None) is not None
+                        and getattr(self, '_connect_pending', None)
+                        is not pending_before)
+        return bool(getattr(self, '_connect_pending', None) is not None
+                    and getattr(self, '_connect_pending', None)
+                    is not pending_before)
 
 
 def account_fingerprint(values: dict[str, Any]) -> tuple:

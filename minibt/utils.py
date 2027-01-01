@@ -1468,6 +1468,8 @@ class VPStyle(DataSetBase):
     | bin_ratio | float | 0.88 | 单根横条的**高度占档距的比例**（柱体粗细） |
     | price_bars | int or None | None | 档区窗口（该根往前多少根的 `[min(low), max(high)]`）；None = 跟指标 `params.price_bars` |
     | show_axis | bool | False | bokeh 顶部“成交量刻度”轴（默认关闭，只留分布柱体；pylightcharts 无此项） |
+    | axis_column | str or None | None | 用哪个指标列作为 VP 的纵轴（如 MACD 柱 `hist`）；None = 用 K 线 `low/high` 价格区间 |
+    | color_mode | str or None | None | `sign` = 按档位中心正负着色（MACD 柱 VP：正绿负红）；None = 沿用 K 线涨跌拆分 |
 
     ### 几何约定（两侧一致）
 
@@ -1485,6 +1487,8 @@ class VPStyle(DataSetBase):
     bin_ratio: float = 0.88
     price_bars: int | None = None
     show_axis: bool = False
+    axis_column: str | None = None
+    color_mode: str | None = None
 
 
 #: `VPStyle` 的默认值（`vp_style_values` 用）
@@ -1499,6 +1503,8 @@ VP_STYLE_DEFAULTS = {
     'bin_ratio': 0.88,
     'price_bars': None,
     'show_axis': False,
+    'axis_column': None,
+    'color_mode': None,
 }
 
 

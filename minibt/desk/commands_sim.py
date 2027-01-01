@@ -145,7 +145,8 @@ class SimCommands:
                 'fee_mode': mode,
                 'fee_value': max(0.0, number('sim_fee_value', 0.0))}
 
-    def _push_cycle_revert(self, tab: str, info: dict, cell: int) -> None:
+    def _push_cycle_revert(self, tab: str, info: dict, cell: int,
+                           page: str = '') -> None:
         """换周期失败 → 让前端把工具栏**退回原周期** ✓
 
         前端是"先改按钮、再等后端"（`setCellCycle()` 立刻更新 label）→ 后端
@@ -158,8 +159,11 @@ class SimCommands:
             current = int(cycles[int(cell)] or 0)
         if not current:
             current = int(info.get('cycle') or 0) or 60
-        self.push({'type': 'cycle', 'symbol': tab, 'cell': int(cell),
-                   'cycle': current})
+        patch = {'type': 'cycle', 'symbol': tab, 'cell': int(cell),
+                 'cycle': current}
+        if page:
+            patch['page'] = str(page)
+        self.push(patch)
 
 
     def _push_all_sim_positions(self) -> None:

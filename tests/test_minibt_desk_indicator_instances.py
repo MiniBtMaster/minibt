@@ -65,6 +65,113 @@ def test_instance_registry_shares_and_releases_by_owner():
     assert registry.stats()[0]['refs'] == 0
 
 
+def test_instance_registry_supersedes_old_windows_and_caps_entries():
+    registry = IndicatorInstanceRegistry(release_delay=5.0)
+    k1 = registry.make_key('builtin', 'BINANCE.BTCUSDC', 60,
+                           'MA|tail=0|limit=600', {'length': 10}, 'w1')
+    k2 = registry.make_key('builtin', 'BINANCE.BTCUSDC', 60,
+                           'MA|tail=0|limit=600', {'length': 10}, 'w2')
+    registry.store('chart:A', k1, ['old'])
+    registry.store('chart:B', k1, ['old'])
+    # A 切到新行情窗口：旧窗口还有 B 在用 → 保留，但 A 的引用已摘掉
+    registry.store('chart:A', k2, ['new'])
+    rows = {tuple(row['key']): row for row in registry.stats()}
+    assert len(rows) == 2
+    assert set(rows[k1]['owners']) == {'chart:B'}
+    # B 也切到新窗口：旧窗口无人引用 → 立即回收，不再保留
+    registry.acquire('chart:B', k2, lambda: ['new'])
+    rows = {tuple(row['key']): row for row in registry.stats()}
+    assert len(rows) == 1 and tuple(k2) in rows
+    assert set(rows[tuple(k2)]['owners']) == {'chart:A', 'chart:B'}
+    assert registry.summary()['max_entries'] == 128
+
+    # 硬上限：超出 max_entries 时淘汰最久没用的条目
+    capped = IndicatorInstanceRegistry(release_delay=5.0, max_entries=3)
+    for index in range(8):
+        key = capped.make_key('catalog', 'X', 60, f'd{index}', {}, 'w')
+        capped.store(f'owner{index}', key, [index])
+    kept = [row['digest'] for row in capped.stats()]
+    assert len(kept) == 3 and sorted(kept) == ['d5', 'd6', 'd7']
+
+
+def test_realtime_tick_does_not_accumulate_indicator_instances(monkeypatch):
+    from minibt.desk.app import Desk
+    from minibt.desk import indicators as _ind
+
+    calls = []
+
+    def fake_compute(symbol, frame, selected, limit=600, errors=None):
+        calls.append(len(frame))
+        return {
+            'type': 'indicator', 'symbol': symbol,
+            'items': [{
+                'key': 'MA5', 'source': 'MA', 'label': 'MA',
+                'data': [[1, float(frame['close'].iloc[-1])]],
+            } for _entry in selected],
+        }
+
+    monkeypatch.setattr(_ind, 'compute', fake_compute)
+    desk = Desk.__new__(Desk)
+    desk._can_offload = lambda name, func_name='compute': False
+    entries = [{'key': 'MA', 'params': {'length': 5}}]
+    for tick in range(40):
+        frame = _frame(close=100.0 + tick)
+        payload = desk._compute_builtin(
+            'BINANCE.BTCUSDC', frame, entries, limit=6,
+            frame_key='chart:BINANCE.BTCUSDC:BINANCE.BTCUSDC:60',
+            owner='chart:BINANCE.BTCUSDC', cycle=60)
+        assert payload['items'][0]['data'][0][1] == 105.0 + tick
+    # 每个 tick close 都变 → 每次都要重算，但注册表只保留当前窗口这一条
+    assert len(calls) == 40
+    stats = desk.indicator_instances().stats()
+    assert len(stats) == 1
+    assert stats[0]['refs'] == 1
+    assert stats[0]['owners'] == ['chart:BINANCE.BTCUSDC']
+
+
+def test_realtime_tick_keeps_personal_and_catalog_instances_bounded(monkeypatch):
+    from minibt.desk.app import Desk
+    from minibt.desk import personal as pi
+    from minibt.desk import indicator_catalog as cat
+
+    personal_calls = []
+    catalog_calls = []
+
+    def fake_personal(frame, key, params=None, **kwargs):
+        personal_calls.append(key)
+        return [{'key': f'{key}:line', 'label': key,
+                 'data': [[1, float(frame['close'].iloc[-1])]], 'kind': 'line'}]
+
+    def fake_catalog(frame, keys, params=None, limit=600, errors=None):
+        catalog_calls.append(tuple(keys))
+        return [{'key': f'{key}:line', 'source': key, 'label': key,
+                 'data': [[1, float(frame['close'].iloc[-1])]]}
+                for key in keys]
+
+    monkeypatch.setattr(pi, 'compute', fake_personal)
+    monkeypatch.setattr(pi, 'digest_for', lambda key: 'digest-fixed')
+    monkeypatch.setattr(cat, 'compute', fake_catalog)
+
+    desk = Desk.__new__(Desk)
+    desk._can_offload = lambda name, func_name='compute': False
+    desk._security_provider = lambda: (lambda *a, **k: None)
+    for tick in range(12):
+        frame = _frame(close=100.0 + tick)
+        personal = desk._compute_personal(
+            frame, [{'key': 'pi:demo/ma', 'params': {'length': 5}}],
+            symbol='BINANCE.BTCUSDC', cycle=60, owner='chart:BINANCE.BTCUSDC')
+        catalog = desk._catalog_compute_shared(
+            frame, [{'key': 'pta_ebsw', 'params': {'length': 40}}],
+            symbol='BINANCE.BTCUSDC', cycle=60,
+            owner='chart:BINANCE.BTCUSDC', limit=6)
+        assert personal and catalog
+    assert len(personal_calls) == 12 and len(catalog_calls) == 12
+    stats = desk.indicator_instances().stats()
+    assert len(stats) == 2
+    assert sorted(row['kind'] for row in stats) == ['catalog', 'personal']
+    assert all(row['refs'] == 1 for row in stats)
+
+
 def test_personal_compute_shares_instance_across_pages(monkeypatch):
     from minibt.desk.app import Desk
     from minibt.desk import personal as pi

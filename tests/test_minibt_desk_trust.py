@@ -22,7 +22,7 @@ def test_sbom_build_from_project_pyproject():
     data = sbom_mod.build_sbom(timestamp='2026-12-24T00:00:00Z')
     assert data['bomFormat'] == 'CycloneDX'
     assert data['metadata']['component']['name'] == 'minibt'
-    assert data['metadata']['component']['version'] == '1.4.1'
+    assert data['metadata']['component']['version'] == '1.4.2'
     names = {row['name'] for row in data['components']}
     assert 'numpy' in names
     assert 'pylightcharts' in names

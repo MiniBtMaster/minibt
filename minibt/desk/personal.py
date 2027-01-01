@@ -24,6 +24,7 @@
 """
 from __future__ import annotations
 
+import ast
 import importlib.util
 import inspect
 import json
@@ -45,6 +46,109 @@ _LOCK_MARK = '_desk_personal_module'
 
 #: 已经报过错的 (路径, mtime)：同一个坏文件只提示一次 ✓
 _BROKEN_FILES: set = set()
+
+#: 导入用户脚本时的互斥（同一文件避免两个线程同时 exec）✓
+_IMPORT_LOCK = threading.RLock()
+
+
+class _SafeStdio:
+    """导入脚本期间的 stdout / stderr 代理：不拥有底层流，关闭请求无效 ✓
+
+    某些教程 / 用户脚本会在模块顶层重绑 ``sys.stdout``（例如
+    ``tutorials/basic/signal_stop.py`` 里直接包一层
+    ``io.TextIOWrapper(sys.stdout.buffer, ...)``）。直接换掉会让旧 wrapper
+    被回收并关闭共享的底层 buffer，随后新的 wrapper 也变成已关闭流 → 之后
+    所有 ``print`` 都 ``ValueError: I/O operation on closed file``（TqApi 通知 /
+    登录重连必崩 ✗）。导入期间套一层代理：脚本照常拿到 ``.buffer`` / 写入，
+    但代理本身不会关闭真实流；退出导入时再安全 detach 掉脚本新建的 wrapper
+    并恢复真实流 ✓
+    """
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    @property
+    def buffer(self):
+        return getattr(self._stream, 'buffer', None)
+
+    @property
+    def closed(self):
+        return bool(getattr(self._stream, 'closed', False))
+
+    @property
+    def encoding(self):
+        return getattr(self._stream, 'encoding', 'utf-8') or 'utf-8'
+
+    def write(self, text):
+        return self._stream.write(text)
+
+    def writelines(self, lines):
+        return self._stream.writelines(lines)
+
+    def flush(self):
+        return self._stream.flush()
+
+    def isatty(self):
+        fn = getattr(self._stream, 'isatty', None)
+        return bool(fn()) if callable(fn) else False
+
+    def fileno(self):
+        return self._stream.fileno()
+
+    def reconfigure(self, *args, **kwargs):
+        fn = getattr(self._stream, 'reconfigure', None)
+        if callable(fn):
+            return fn(*args, **kwargs)
+        return None
+
+    def close(self):
+        # 导入的脚本不能把宿主进程的 stdout / stderr 关掉 ✓
+        return None
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+class _ProtectStdio:
+    """上下文管理器：导入期间保护 stdout / stderr 不被脚本换掉 / 关闭 ✓"""
+
+    def __init__(self):
+        self._out = None
+        self._err = None
+        self._proxy_out = None
+        self._proxy_err = None
+
+    @staticmethod
+    def _neutralize(stream, proxy, original) -> None:
+        if stream is None or stream is proxy or stream is original:
+            return
+        detach = getattr(stream, 'detach', None)
+        if callable(detach):
+            try:
+                detach()          # 解除共享 buffer 的所有权 → 回收时不会关流 ✓
+            except Exception:                                    # noqa: BLE001
+                ...
+
+    def __enter__(self):
+        self._out = sys.stdout
+        self._err = sys.stderr
+        self._proxy_out = _SafeStdio(self._out)
+        self._proxy_err = _SafeStdio(self._err)
+        sys.stdout = self._proxy_out
+        sys.stderr = self._proxy_err
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        cur_out, cur_err = sys.stdout, sys.stderr
+        self._neutralize(cur_out, self._proxy_out, self._out)
+        self._neutralize(cur_err, self._proxy_err, self._err)
+        sys.stdout = self._out
+        sys.stderr = self._err
+        return False
+
+
+def _protect_stdio() -> _ProtectStdio:
+    return _ProtectStdio()
 
 
 def _log(message: str) -> None:
@@ -182,7 +286,8 @@ def _retry_with_tv_import(spec: Any, py_path: str, name: str,
     retry = importlib.util.module_from_spec(spec)
     sys.modules[name] = retry
     try:
-        spec.loader.exec_module(retry)
+        with _protect_stdio():
+            spec.loader.exec_module(retry)
     except Exception:                                            # noqa: BLE001
         sys.modules.pop(name, None)
         return None
@@ -196,6 +301,11 @@ def _retry_with_tv_import(spec: Any, py_path: str, name: str,
 
 def _import_file(py_path: str) -> Optional[Any]:  # noqa: UP045
     """按路径导入模块（不污染 sys.path；同名互相不覆盖 ✓）"""
+    with _IMPORT_LOCK:
+        return _import_file_locked(py_path)
+
+
+def _import_file_locked(py_path: str) -> Optional[Any]:  # noqa: UP045
     try:
         stamp = (os.path.abspath(str(py_path)), os.path.getmtime(py_path))
     except OSError:
@@ -215,7 +325,8 @@ def _import_file(py_path: str) -> Optional[Any]:  # noqa: UP045
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     try:
-        spec.loader.exec_module(module)
+        with _protect_stdio():
+            spec.loader.exec_module(module)
         # ★ 用户文件里的 **`Stop` 子类**自动登记到 `BtStop`（`BtStop.MyStop` ✓）：
         #   教程常把 `BtStop.MyStop = MyStop` 写在 `if __name__ == "__main__"`
         #   里 → desk import 模块时不执行 → 策略里 `stop=BtStop.MyStop` 是 None
@@ -475,26 +586,118 @@ def scan(kind: str = 'indicator') -> list[dict[str, Any]]:
                 out.extend(_scan_indicators(module, category, py_path,
                                             file_name))
             else:
-                for name, obj in vars(module).items():
-                    if name.startswith('_') or not inspect.isclass(obj):
-                        continue
-                    if getattr(obj, '__module__', '') != module.__name__:
-                        continue
-                    if not _is_strategy(obj):
-                        continue
-                    out.append({
-                        'key': f'{PREFIX}{category}/{name}',
-                        'name': name,
-                        'label': f'{name} · {category}',
-                        'group': f'个人策略 · {category}',
-                        'overlap': False,
-                        'params': [],
-                        'path': py_path,
-                        'file': file_name,
-                        'personal': True,
-                        'strategy': True,
-                    })
+                out.extend(_scan_strategies(module, category, py_path,
+                                            file_name))
     return _disambiguate(out)
+
+
+def _scan_strategies(module, category: str, py_path: str,
+                     file_name: str) -> list[dict[str, Any]]:
+    """一个模块里的策略类（`Strategy` 子类）✓"""
+    out: list[dict[str, Any]] = []
+    for name, obj in vars(module).items():
+        if name.startswith('_') or not inspect.isclass(obj):
+            continue
+        if getattr(obj, '__module__', '') != module.__name__:
+            continue
+        if not _is_strategy(obj):
+            continue
+        out.append({
+            'key': f'{PREFIX}{category}/{name}',
+            'name': name,
+            'category': category,
+            'label': f'{name} · {category}',
+            'group': f'个人策略 · {category}',
+            'overlap': False,
+            'params': [],
+            'path': py_path,
+            'file': file_name,
+            'personal': True,
+            'strategy': True,
+        })
+    return out
+
+
+def _ast_defines_name(py_path: str, name: str) -> bool:
+    """不执行脚本，仅看顶层是否定义了同名类 / 函数 ✓"""
+    try:
+        with open(py_path, encoding='utf-8', errors='ignore') as handle:
+            tree = ast.parse(handle.read())
+    except Exception:                                            # noqa: BLE001
+        return False
+    for node in tree.body:
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef,
+                             ast.AsyncFunctionDef)) and node.name == name:
+            return True
+    return False
+
+
+def _key_norm(text: Any) -> str:
+    return str(text or '').lower().replace('_', '')
+
+
+def entry_for_key(key: str, kind: str = 'indicator'
+                  ) -> Optional[dict[str, Any]]:  # noqa: UP045
+    """按单个 key 快速找个人脚本条目（**只导入需要的那个文件** ✓）
+
+    启动恢复本地图表的个人指标时，`_preflight_personal_key()` 以前同步
+    `scan()` 导入教程目录里的全部脚本（实测数秒，还会触发脚本顶层副作用）。
+    这里按 key 里的分类 + 名字直接定位候选文件：先看扫描缓存，再按文件名 /
+    AST 定义名挑出目标文件，只导入它 ✓。找不到返回 None（调用方自会处理）。
+    """
+    raw = str(key or '')
+    if not raw.startswith(PREFIX):
+        return None
+    target_kind = 'strategy' if str(kind or '') == 'strategy' else 'indicator'
+    for item in cached(target_kind):
+        if str(item.get('key') or '') == raw:
+            return dict(item)
+    category, stem, name = _split_key(raw)
+    name = str(name or '').split(':', 1)[0]
+    if not category or not name:
+        return None
+    for directory in directories():
+        if str(directory.get('kind') or '') != target_kind:
+            continue
+        if str(directory.get('category') or '') != category:
+            continue
+        exact: list[str] = []
+        guess: list[str] = []
+        rest: list[str] = []
+        for py_path in _python_files(str(directory.get('path') or '')):
+            file_stem = _file_stem(py_path)
+            if stem and file_stem.lower() == str(stem).lower():
+                exact.append(py_path)
+            elif not stem and (file_stem.lower() == name.lower()
+                               or _key_norm(file_stem) == _key_norm(name)):
+                guess.append(py_path)
+            else:
+                rest.append(py_path)
+        seen: set[str] = set()
+        for py_path in exact + guess + rest:
+            if py_path in seen:
+                continue
+            seen.add(py_path)
+            likely = (py_path in exact or py_path in guess
+                      or _ast_defines_name(py_path, name))
+            if not likely:
+                continue
+            module = _import_file(py_path)
+            if module is None:
+                continue
+            if target_kind == 'indicator':
+                items = _scan_indicators(module, category, py_path,
+                                         os.path.basename(py_path))
+            else:
+                items = _scan_strategies(module, category, py_path,
+                                         os.path.basename(py_path))
+            for item in items:
+                if str(item.get('name') or '') == name:
+                    return item
+            if items and py_path in exact and not stem:
+                # 旧 key 是文件级（`pi:<分类>/<文件 stem>`）→ 取该文件第一个 ✓
+                return items[0]
+    return None
 
 
 def _disambiguate(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -39,12 +39,14 @@ def test_default_theme_is_graphite_and_legacy_allowed(prefs):
     assert Desk.DEFAULT_THEME == 'graphite'
     assert set(Desk.THEME_SETTINGS) == {
         'graphite', 'dark', 'light', 'nord', 'solarized-light', 'system',
+        'custom',
     }
     assert _desk().theme == 'graphite'
 
 
 @pytest.mark.parametrize('theme', [
     'graphite', 'dark', 'light', 'nord', 'solarized-light', 'system',
+    'custom',
 ])
 def test_all_theme_settings_persist_and_restart(prefs, theme):
     desk = _desk()

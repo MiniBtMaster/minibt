@@ -232,6 +232,19 @@ class AlertSeriesCache:
         self._prune()
         return result
 
+    def store(self, symbol: str, cycle: int, frame: Any) -> Any:
+        """后台补齐行情帧（不阻塞主线程；已有缓存则合并尾部）✓"""
+        if frame is None or len(frame) == 0:
+            return self._entries.get((str(symbol or ''), int(cycle or 0)),
+                                     {}).get('frame')
+        key = (str(symbol or ''), int(cycle or 0))
+        entry = self._entries.get(key)
+        old = entry.get('frame') if isinstance(entry, dict) else None
+        result = _merge_frames(old, frame, self.max_bars)
+        self._entries[key] = {'frame': result, 'at': self._now()}
+        self._prune()
+        return result
+
     def _prune(self) -> None:
         if len(self._entries) <= self.max_entries:
             return

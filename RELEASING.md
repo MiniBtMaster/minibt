@@ -1,13 +1,13 @@
-# minibt 发布手册（1.4.1）
+# minibt 发布手册（1.4.2）
 
 本手册只针对 **minibt Python 包**。所有打包前资料都放在 `minibt/` 目录下，
 不需要回到仓库根目录查找发布文档。
 
 ## 0. 前置条件
 
-> **配套前端**：`minibt 1.4.1` ↔ **`pylightcharts 0.2.5`**（`desk.js?v=062d280a`）。
-> 0.2.5 包含图表低频对话框按需 chunk、行情源面板 / 停止加载 / 数据质量 / PI 确认卡等界面更新；
-> 依赖下限已是 `pylightcharts>=0.2.5`，**别用更旧的前端发 1.4.1**。
+> **配套前端**：`minibt 1.4.2` ↔ **`pylightcharts 0.2.6`**（`desk.js?v=afee3ef8`）。
+> 0.2.6 包含图表低频对话框按需 chunk、行情源面板 / 停止加载 / 数据质量 / PI 确认卡等界面更新；
+> 依赖下限已是 `pylightcharts>=0.2.6`，**别用更旧的前端发 1.4.2**。
 
 
 - Python **3.12 / 3.13**（每个 minor 各需一份解释器 + 一份 wheel）
@@ -57,9 +57,9 @@ git status --short
 
 | 文件 | 位置 |
 | --- | --- |
-| `minibt/pyproject.toml` | `version = "1.4.1"`（+ `pylightcharts>=0.2.5`） |
-| `minibt/__init__.py` | `版本信息: v1.4.1`、`__version__`、`__version_info__` |
-| `minibt/README.md` | GitHub Release 徽章 + `v1.4.1` 版本说明（多语言 README 同步） |
+| `minibt/pyproject.toml` | `version = "1.4.2"`（+ `pylightcharts>=0.2.6`） |
+| `minibt/__init__.py` | `版本信息: v1.4.2`、`__version__`、`__version_info__` |
+| `minibt/README.md` | GitHub Release 徽章 + `v1.4.2` 版本说明（多语言 README 同步） |
 
 自动检查：
 
@@ -181,7 +181,7 @@ python -m twine check dist/*
 
 python - <<'PY'
 import pathlib, zipfile
-wheel = next(pathlib.Path('dist').glob('minibt-1.4.1-cp3*.whl'))
+wheel = next(pathlib.Path('dist').glob('minibt-1.4.2-cp3*.whl'))
 with zipfile.ZipFile(wheel) as z:
     names = set(z.namelist())
 required = {
@@ -233,7 +233,7 @@ python scripts/check_dist_fresh.py minibt/dist/minibt-x.y.z.tar.gz --root minibt
 ```bash
 python -m venv /tmp/minibt-verify --system-site-packages
 /tmp/minibt-verify/bin/python -m pip install --no-deps \
-    dist/minibt-1.4.1-*.whl
+    dist/minibt-1.4.2-*.whl
 /tmp/minibt-verify/bin/python - <<'PY'
 import minibt
 from minibt import Bt, LocalDatas, Strategy
@@ -245,7 +245,7 @@ Windows 使用 `.venv-verify\Scripts\python.exe`。
 
 重点确认：
 
-- `minibt.__version__ == "1.4.1"`
+- `minibt.__version__ == "1.4.2"`
 - `LocalDatas.test.kline` 能加载
 - `python -m minibt.cli --help` 或 `minibt --help` 不报错
 
@@ -255,13 +255,13 @@ Windows 使用 `.venv-verify\Scripts\python.exe`。
 
 ```bash
 git add -A
-git commit -m "Release minibt 1.4.1"
-git tag -a v1.4.1 -m "minibt 1.4.1"
+git commit -m "Release minibt 1.4.2"
+git tag -a v1.4.2 -m "minibt 1.4.2"
 git push origin master --tags
 ```
 
 如果当前工作区是 `pylightcharts` 的 monorepo，只在对应子仓库 / 子目录打
-`minibt-v1.4.1`，不要误提交根目录其他包的构建产物。
+`minibt-v1.4.2`，不要误提交根目录其他包的构建产物。
 
 ## 8. 上传 PyPI
 
@@ -272,11 +272,11 @@ python -m twine check dist/*
 python -m twine upload dist/*
 ```
 
-需要 PyPI API token；上传前再确认 `dist/` 里只有本次的 1.4.1 产物。
+需要 PyPI API token；上传前再确认 `dist/` 里只有本次的 1.4.2 产物。
 
 ## 发布前最后检查
 
-- [ ] `pyproject.toml` / `__init__.py` / `README.md` 都是 1.4.1
+- [ ] `pyproject.toml` / `__init__.py` / `README.md` 都是 1.4.2
 - [ ] `CHANGELOG.md` / `RELEASE_NOTES.md` 已写本次版本
 - [ ] `requirements.txt` 与 `pyproject.toml` 一致
 - [ ] `tutorials/indicators/*.py` 全部运行通过

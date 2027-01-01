@@ -235,6 +235,12 @@ def patch_open_tab(symbol: str, name: str = '',
     return {'type': 'open_tab', 'symbol': symbol, 'name': name, 'cycle': cycle}
 
 
+def patch_main_symbols(symbols) -> dict[str, Any]:
+    """当前各交易所期货主力合约（真实合约代码，用于右上角 M 标记）✓"""
+    return {'type': 'main_symbols',
+            'symbols': sorted({str(item) for item in (symbols or []) if item})}
+
+
 def patch_close_tab(symbol: str, page: str = '') -> dict[str, Any]:
     patch: dict[str, Any] = {'type': 'close_tab', 'symbol': symbol}
     if page:
@@ -454,6 +460,31 @@ def drop_placeholder_bars(frame):
     return frame.iloc[keep]
 
 
+def _dedupe_bars(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """第 62 轮：输出严格递增且时间唯一的 K 线（重复时间保留最新）✓
+
+    天勤历史窗口在换月 / 集合竞价边界偶发同一 datetime 两行（第 61 轮探针
+    实见 3002 根含 2 个重复时间）；前端已兜底，但源头也不该把重复条数推过去。
+    """
+    out: list[dict[str, Any]] = []
+    pos: dict[int, int] = {}
+    last = 0
+    for bar in bars:
+        try:
+            stamp = int(bar.get('time'))
+        except (TypeError, ValueError):
+            continue
+        if not out or stamp > last:
+            pos[stamp] = len(out)
+            out.append(bar)
+            last = stamp
+        elif stamp == last:
+            out[-1] = bar                 # 同时间 → 保留最新 ✓
+        elif stamp in pos:
+            out[pos[stamp]] = bar         # 乱序重复 → 覆盖原槽，顺序不变 ✓
+    return out
+
+
 def bars_from_frame(frame, bar_count: int = 0) -> list[dict[str, Any]]:
     """K 线 DataFrame → JS 的 ``{time, open, high, low, close, volume}`` ✓
 
@@ -553,7 +584,7 @@ def bars_from_frame(frame, bar_count: int = 0) -> list[dict[str, Any]]:
                 'close': float(close[index]),
                 'volume': float(volumes[index]) if volumes is not None else 0.0,
             })
-        return out
+        return _dedupe_bars(out)
     except Exception:                                            # noqa: BLE001
         return _bars_from_frame_rows(frame, bar_count)
 
@@ -583,7 +614,7 @@ def _bars_from_frame_rows(frame, bar_count: int = 0) -> list[dict[str, Any]]:
                     'low': _finite(item.get('low')) or 0.0,
                     'close': close,
                     'volume': _finite(item.get('volume')) or 0.0})
-    return out
+    return _dedupe_bars(out)
 
 
 def _finite(value):

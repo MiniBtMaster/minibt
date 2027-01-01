@@ -53,8 +53,13 @@ def _dumps(payload: Any) -> str:
     return _protocol._dumps(payload)  # noqa: SLF001
 
 
-#: 默认 `prewarm` 模块（compute worker 首帧指标只需要 pandas + 轻量内置指标）
-DEFAULT_PREWARM_MODULES = ('pandas', 'minibt.desk.indicators')
+#: 默认 `prewarm` 模块（compute worker 首帧指标需要 pandas + 轻量内置指标；
+#: ★ 加上 scipy.linalg / numba / pandas_ta：Windows 下在 worker 线程池里首次
+#:   import scipy.linalg 会卡死 20s+（numba 加载 BLAS 触发），必须在主线程预导入 ✓）
+DEFAULT_PREWARM_MODULES = (
+    'pandas', 'scipy.linalg', 'numba', 'pandas_ta',
+    'minibt.desk.indicators',
+)
 
 #: 策略 worker 需要的重依赖（必须由主线程预导入，见 serve 注释）
 STRATEGY_PREWARM_MODULES = ('quantstats', 'scipy.stats', 'scipy.linalg')
@@ -1401,7 +1406,9 @@ def serve() -> int:
     # ★ pandas/numpy 必须在主线程先导入：Windows 下在 worker 线程池里首次
     #   import pandas 会卡住（实测 20s+ 超时 ✗）；只预热轻量的 pandas，
     #   quantstats/scipy 仍由父进程按需 `prewarm` ✓
-    prewarm_modules(('pandas',))
+    # ★ scipy.linalg 必须在主线程先导入：numba 的 BLAS 加载在 worker 线程
+    #   首次触发在 Windows 下会卡 20~60s（用户 2026-12-28 实测 pta_ha 很久不出图）
+    prewarm_modules(('pandas', 'scipy.linalg'))
     if str(os.environ.get('MINIBT_DESK_WORKER_PREIMPORT') or '').lower() in (
             '1', 'true', 'yes', 'on'):
         prewarm_modules(STRATEGY_PREWARM_MODULES)

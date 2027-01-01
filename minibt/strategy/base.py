@@ -1915,12 +1915,19 @@ class StrategyBase(StockDataSourceMixin, FutuDataSourceMixin):
         # 获取当前浮动盈亏
         profit = position.float_profit
         # 通过TargetPosTask设置目标仓位（实盘核心逻辑）
-        tqobj.TargetPosTask.set_target_volume(target)
-        # 等待仓位更新（最多10秒）
-        deadline = _time.time() + 10
-        while position.pos != target and _time.time() < deadline:
-            self.api.wait_update(1)
-            profit = position.float_profit
+        task = (tqobj.ensure_target_pos_task()
+                if callable(getattr(tqobj, 'ensure_target_pos_task', None))
+                else getattr(tqobj, 'TargetPosTask', None))
+        if task is None:
+            return profit            # 旧任务刚被 cancel，下一拍重建后再下单 ✓
+        task.set_target_volume(target)
+        # 等待仓位更新（最多10秒）；desk 图表策略由行情泵线程驱动 →
+        # 非阻塞投递，不能占着 GUI 主线程等成交（用户 2026-12-29 卡顿 ✗）
+        if not getattr(self, '_nonblocking_live_orders', False):
+            deadline = _time.time() + 10
+            while position.pos != target and _time.time() < deadline:
+                self.api.wait_update(1)
+                profit = position.float_profit
         if not pos and position.pos:
             data._cooldown_entry_time = data.datetime[-1]
         # 返回浮动盈亏
@@ -2061,12 +2068,18 @@ class StrategyBase(StockDataSourceMixin, FutuDataSourceMixin):
         # 获取当前浮动盈亏
         profit = position.float_profit
         # 通过TargetPosTask设置目标仓位（负仓位表示空头）
-        tqobj.TargetPosTask.set_target_volume(target)
-        # 等待仓位更新（最多10秒）
-        deadline = _time.time() + 10
-        while position.pos != target and _time.time() < deadline:
-            self.api.wait_update(1)
-            profit = position.float_profit
+        task = (tqobj.ensure_target_pos_task()
+                if callable(getattr(tqobj, 'ensure_target_pos_task', None))
+                else getattr(tqobj, 'TargetPosTask', None))
+        if task is None:
+            return profit            # 旧任务刚被 cancel，下一拍重建后再下单 ✓
+        task.set_target_volume(target)
+        # 等待仓位更新（最多10秒）；desk 图表策略非阻塞 ✓
+        if not getattr(self, '_nonblocking_live_orders', False):
+            deadline = _time.time() + 10
+            while position.pos != target and _time.time() < deadline:
+                self.api.wait_update(1)
+                profit = position.float_profit
         if not pos and position.pos:
             data._cooldown_entry_time = data.datetime[-1]
         # 返回浮动盈亏
@@ -2167,11 +2180,16 @@ class StrategyBase(StockDataSourceMixin, FutuDataSourceMixin):
         # 目标仓位与当前仓位不同时执行
         if target != pos:
             # 通过TargetPosTask设置目标仓位
-            tqobj.TargetPosTask.set_target_volume(target)
-            # 等待仓位更新（最多10秒）
-            deadline = _time.time() + 10
-            while tqobj.Position.pos != target and _time.time() < deadline:
-                self.api.wait_update(1)
+            task = (tqobj.ensure_target_pos_task()
+                    if callable(getattr(tqobj, 'ensure_target_pos_task', None))
+                    else getattr(tqobj, 'TargetPosTask', None))
+            if task is not None:
+                task.set_target_volume(target)
+            # 等待仓位更新（最多10秒）；desk 图表策略非阻塞 ✓
+            if not getattr(self, '_nonblocking_live_orders', False):
+                deadline = _time.time() + 10
+                while tqobj.Position.pos != target and _time.time() < deadline:
+                    self.api.wait_update(1)
 
     def _live_trade_account(self):
         """当前策略应使用的天勤账户实例（TqAccount / TqKq / TqSim）✓

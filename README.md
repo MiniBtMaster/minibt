@@ -30,6 +30,7 @@
 Market data, charts, backtesting, Strategy Lab, and an auditable AI Agent in one desktop app. Your data, strategies, layouts, and logs stay on your machine; your accounts and keys stay in your hands. Free and open source — even offline, you can open the full local workspace.
 
 <p align="center"><img src="https://minibt-img.oss-cn-shenzhen.aliyuncs.com/desk-slideshow.gif" alt="minibt desk offline workspace"></p>
+<img width="1280" height="794" alt="desk-slideshow" src="https://github.com/user-attachments/assets/b09b1b70-1be1-437d-9dbf-a39df3ac8f35" />
 
 > Screenshot: `minibt desk --offline` (v1.4.2, Windows, bundled `l2609_60` sample data).
 > Bundled CSVs (`sample_btc_daily`, `sample_eth_daily`, `sample_spy_daily`, and the futures samples) are **synthetic demo data**, not live market data.
